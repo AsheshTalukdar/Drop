@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
+<meta name="referrer" content="no-referrer">
+<title>Drop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<script>
+/* set theme before first paint: no flash */
+(function(){var t="auto";try{t=localStorage.getItem("drop.theme")||"auto"}catch(e){}document.documentElement.setAttribute("data-theme",t)})();
+</script>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="app" id="app" data-view="notes">
+
+  <aside class="sidebar" aria-label="Sidebar">
+    <div class="brand">
+      <svg class="logo" aria-hidden="true"><use href="/static/icons.svg#logo"/></svg>
+      <div class="brand-text"><strong>Drop</strong><span id="hostName" class="muted"></span></div>
+    </div>
+    <nav class="nav" aria-label="Main">
+      <button class="nav-item" data-go="notes" aria-label="Notes"><svg class="i"><use href="/static/icons.svg#i-notes"/></svg><span>Notes</span></button>
+      <button class="nav-item" data-go="files" aria-label="Files"><svg class="i"><use href="/static/icons.svg#i-files"/></svg><span>Files</span></button>
+      <button class="nav-item" data-go="shared" aria-label="Shared"><svg class="i"><use href="/static/icons.svg#i-shared"/></svg><span>Shared</span></button>
+      <button class="nav-item" data-go="settings" aria-label="Settings"><svg class="i"><use href="/static/icons.svg#i-settings"/></svg><span>Settings</span></button>
+    </nav>
+    <section class="side-section side-devices">
+      <h2 class="side-title">Devices <span class="count" id="devCount">0</span></h2>
+      <ul class="devices" id="devices"></ul>
+    </section>
+    <section class="side-section side-connect">
+      <h2 class="side-title">Connect a device</h2>
+      <button class="qr-mini" data-action="connect" aria-label="Show QR code and link"><span class="qr-box" id="qrSide"></span></button>
+      <p class="muted tiny">Scan with a phone camera on the same Wi-Fi.</p>
+    </section>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <svg class="logo topbar-logo" aria-hidden="true"><use href="/static/icons.svg#logo"/></svg>
+      <h1 class="view-title" id="viewTitle">Notes</h1>
+      <div class="topbar-right">
+        <button class="icon-btn split-btn" id="splitBtn" aria-pressed="false" aria-label="Show notes and files side by side" title="Side by side (Ctrl+\)"><svg class="i"><use href="/static/icons.svg#i-columns"/></svg></button>
+        <button class="pill conn" id="connPill" data-state="connecting" aria-live="polite"><span class="dot"></span><span class="label">Connecting…</span></button>
+        <button class="icon-btn" data-action="connect" aria-label="Connect a device" title="Connect a device"><svg class="i"><use href="/static/icons.svg#i-qr"/></svg></button>
+      </div>
+    </header>
+
+    <div class="banner" id="firewallBanner" hidden>
+      <svg class="i"><use href="/static/icons.svg#i-shield"/></svg>
+      <p><strong>First run:</strong> if Windows Firewall asks about Drop, tick <b>Private networks</b> and click <b>Allow</b>. Otherwise phones can't connect.</p>
+      <button class="icon-btn sm" id="fwDismiss" aria-label="Dismiss"><svg class="i"><use href="/static/icons.svg#i-close"/></svg></button>
+    </div>
+
+    <div class="workspace" id="workspace">
+      <!-- NOTES -->
+      <section class="pane notes-pane" id="pane-notes" aria-label="Notes">
+        <div class="tabs-row">
+          <div class="note-tabs" id="noteTabs" role="tablist" aria-label="Notes"></div>
+          <button class="icon-btn sm" id="addNote" aria-label="New note" title="New note"><svg class="i"><use href="/static/icons.svg#i-plus"/></svg></button>
+        </div>
+        <div class="toolbar" role="toolbar" aria-label="Note actions">
+          <button class="tb" data-note="copy" title="Copy all"><svg class="i"><use href="/static/icons.svg#i-copy"/></svg><span>Copy</span></button>
+          <button class="tb" data-note="paste" title="Paste"><svg class="i"><use href="/static/icons.svg#i-paste"/></svg><span>Paste</span></button>
+          <button class="tb" data-note="clear" title="Clear"><svg class="i"><use href="/static/icons.svg#i-eraser"/></svg><span>Clear</span></button>
+          <span class="tb-sep"></span>
+          <button class="tb" data-note="save" title="Save as .txt (Ctrl+S)"><svg class="i"><use href="/static/icons.svg#i-save"/></svg><span>Save .txt</span></button>
+          <button class="tb" data-note="send" title="Send to Files as a .txt"><svg class="i"><use href="/static/icons.svg#i-send"/></svg><span>Send as file</span></button>
+          <button class="tb" data-note="history" title="History"><svg class="i"><use href="/static/icons.svg#i-history"/></svg><span>History</span></button>
+          <button class="tb tb-more" data-note="more" title="More" aria-label="More note options"><svg class="i"><use href="/static/icons.svg#i-more"/></svg></button>
+        </div>
+        <div class="editor-wrap">
+          <textarea id="editor" class="editor" spellcheck="false" autocapitalize="sentences" aria-label="Note text" placeholder="Type or paste anything. It appears on your other devices instantly."></textarea>
+        </div>
+        <footer class="note-foot">
+          <span class="typing" id="typing" aria-live="polite"></span>
+          <span class="counts" id="counts"></span>
+          <span class="save-state" id="saveState" data-state="saved">Saved</span>
+        </footer>
+      </section>
+
+      <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize panels" tabindex="0"></div>
+
+      <!-- FILES (Received) -->
+      <section class="pane browser-pane" id="pane-files" aria-label="Files">
+        <div class="pane-head">
+          <nav class="crumbs" aria-label="Folder path"></nav>
+          <div class="pane-actions">
+            <label class="search"><svg class="i"><use href="/static/icons.svg#i-search"/></svg><input type="search" class="search-input" placeholder="Search  Ctrl+K" aria-label="Search in this folder"></label>
+            <select class="sort" aria-label="Sort">
+              <option value="name">Name</option><option value="new">Newest</option><option value="old">Oldest</option><option value="big">Largest</option><option value="small">Smallest</option>
+            </select>
+            <button class="btn primary send-files"><svg class="i"><use href="/static/icons.svg#i-upload"/></svg><span>Send files</span></button>
+            <button class="btn send-folder" title="Send a folder"><svg class="i"><use href="/static/icons.svg#i-folder-up"/></svg><span>Folder</span></button>
+          </div>
+        </div>
+        <div class="selbar" hidden>
+          <span class="sel-count"></span>
+          <button class="btn sm sel-zip"><svg class="i"><use href="/static/icons.svg#i-zip"/></svg><span>Download zip</span></button>
+          <button class="btn sm danger sel-del"><svg class="i"><use href="/static/icons.svg#i-trash"/></svg><span>Delete</span></button>
+          <button class="icon-btn sm sel-clear" aria-label="Clear selection"><svg class="i"><use href="/static/icons.svg#i-close"/></svg></button>
+        </div>
+        <div class="list" role="list"></div>
+      </section>
+
+      <!-- SHARED (host folder, read-only) -->
+      <section class="pane browser-pane" id="pane-shared" aria-label="Shared folder">
+        <p class="pane-note"><svg class="i"><use href="/static/icons.svg#i-info"/></svg><span>A folder on the host PC that every device can browse and download from. Read-only: nobody can change or delete anything here.</span></p>
+        <div class="pane-head">
+          <nav class="crumbs" aria-label="Folder path"></nav>
+          <div class="pane-actions">
+            <label class="search"><svg class="i"><use href="/static/icons.svg#i-search"/></svg><input type="search" class="search-input" placeholder="Search" aria-label="Search in this folder"></label>
+            <select class="sort" aria-label="Sort">
+              <option value="name">Name</option><option value="new">Newest</option><option value="old">Oldest</option><option value="big">Largest</option><option value="small">Smallest</option>
+            </select>
+            <button class="btn zip-here" title="Download this folder as a zip" aria-label="Download this folder as a zip"><svg class="i"><use href="/static/icons.svg#i-zip"/></svg><span>Folder as zip</span></button>
+          </div>
+        </div>
+        <div class="selbar" hidden>
+          <span class="sel-count"></span>
+          <button class="btn sm sel-zip"><svg class="i"><use href="/static/icons.svg#i-zip"/></svg><span>Download zip</span></button>
+          <button class="icon-btn sm sel-clear" aria-label="Clear selection"><svg class="i"><use href="/static/icons.svg#i-close"/></svg></button>
+        </div>
+        <div class="list" role="list"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="pane settings-pane" id="pane-settings" aria-label="Settings">
+        <div class="settings-scroll">
+          <div class="settings-grid">
+
+            <section class="card" aria-labelledby="st-dev">
+              <h2 id="st-dev" class="card-title">This device</h2>
+              <div class="field">
+                <label for="prefName">Device name</label>
+                <input id="prefName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Rahim's Phone">
+                <p class="hint">Shown to your other devices.</p>
+              </div>
+              <div class="field">
+                <span class="label" id="themeLbl">Theme</span>
+                <div class="segmented" role="radiogroup" aria-labelledby="themeLbl" id="themeSeg">
+                  <button role="radio" data-theme-opt="auto"><svg class="i"><use href="/static/icons.svg#i-auto"/></svg>Auto</button>
+                  <button role="radio" data-theme-opt="light"><svg class="i"><use href="/static/icons.svg#i-sun"/></svg>Light</button>
+                  <button role="radio" data-theme-opt="dark"><svg class="i"><use href="/static/icons.svg#i-moon"/></svg>Dark</button>
+                </div>
+              </div>
+              <label class="switch-row"><span><svg class="i"><use href="/static/icons.svg#i-sound"/></svg>Notification sound</span><input type="checkbox" id="prefSound" class="switch"></label>
+              <label class="switch-row"><span><svg class="i"><use href="/static/icons.svg#i-text"/></svg>Monospace notes</span><input type="checkbox" id="prefMono" class="switch"></label>
+              <div class="field row">
+                <label for="prefSize">Note text size</label>
+                <input id="prefSize" type="range" min="12" max="24" step="1">
+                <output id="prefSizeOut" for="prefSize"></output>
+              </div>
+            </section>
+
+            <section class="card" aria-labelledby="st-conn">
+              <h2 id="st-conn" class="card-title">Connect another device</h2>
+              <div class="connect-body" id="connectCard"></div>
+            </section>
+
+            <section class="card" aria-labelledby="st-help">
+              <h2 id="st-help" class="card-title">Phone can't connect?</h2>
+              <p class="hint">If a phone shows <b>"This site can't be reached"</b>, work down this list. Number 1 is the most common cause on new Android phones.</p>
+              <ol class="help-steps">
+                <li>
+                  <strong>Android 16 / 17: allow "Local network" for the browser</strong>
+                  <span>New Android versions block apps from talking to devices on your home Wi-Fi until you allow it, and the browser just says "site can't be reached" even though Wi-Fi is fine.</span>
+                  <span class="fix">Fix: on the phone open <b>Settings → Apps → Chrome → Permissions → Local network</b> (on some phones <b>Nearby devices</b>) → <b>Allow</b>. Close Chrome completely, then scan the QR code again. Do the same for any other browser you use (Samsung Internet, Edge…).</span>
+                </li>
+                <li>
+                  <strong>Mobile data or VPN is taking over</strong>
+                  <span class="fix">Turn <b>mobile data off</b>, and switch off any <b>VPN</b>, ad-blocker app or Samsung <b>Secure Wi-Fi</b>. Then try again.</span>
+                </li>
+                <li>
+                  <strong>Not on the same network</strong>
+                  <span class="fix">Phone → Wi-Fi → your network → its IP address must start like this PC's address (e.g. <b>192.168.0.</b>). Avoid guest Wi-Fi. If you use a Wi-Fi extender, try the main router's Wi-Fi.</span>
+                </li>
+                <li>
+                  <strong>Wrong address</strong>
+                  <span class="fix">The link must start with <b>http://</b> (not https://). Easiest: scan the QR code above instead of typing.</span>
+                </li>
+                <li>
+                  <strong>See whether the phone reaches this PC at all</strong>
+                  <span class="fix">On the host PC, open <b>Settings → Connection log</b> and try on the phone. A new line means the network works and the line says what's wrong. No line means the phone never reached the PC: check 1–3 again.</span>
+                </li>
+              </ol>
+            </section>
+
+            <section class="card host-card" aria-labelledby="st-host">
+              <h2 id="st-host" class="card-title">Host settings <span class="badge" id="hostBadge"></span></h2>
+              <div class="lockbox" id="lockbox" hidden>
+                <svg class="i"><use href="/static/icons.svg#i-lock"/></svg>
+                <div>
+                  <p id="lockText">These settings can only be changed on the host computer.</p>
+                  <form id="unlockForm" class="inline-form" hidden>
+                    <label for="unlockPw" class="sr-only">Password</label>
+                    <input id="unlockPw" type="password" placeholder="Host password" autocomplete="current-password" required>
+                    <button class="btn primary sm" type="submit">Unlock</button>
+                  </form>
+                </div>
+              </div>
+              <div class="restart-bar" id="restartBar" hidden>
+                <span>Restart Drop to apply the new port.</span>
+                <button class="btn primary sm" id="restartBtn"><svg class="i"><use href="/static/icons.svg#i-power"/></svg>Restart Drop</button>
+              </div>
+              <form id="hostForm" class="host-form" autocomplete="off">
+                <div class="field">
+                  <label for="s_device_name">Host name</label>
+                  <input id="s_device_name" data-key="device_name" type="text" maxlength="40">
+                </div>
+                <div class="field">
+                  <label for="s_storage_dir">Storage folder</label>
+                  <div class="with-btn"><input id="s_storage_dir" data-key="storage_dir" type="text" spellcheck="false"><button type="button" class="btn browse" data-browse="s_storage_dir">Browse…</button></div>
+                  <p class="hint">Received files and notes are saved here.</p>
+                </div>
+                <div class="field">
+                  <label for="s_shared_dir">Shared folder <span class="muted">(read-only for guests)</span></label>
+                  <div class="with-btn"><input id="s_shared_dir" data-key="shared_dir" type="text" spellcheck="false" placeholder="Off"><button type="button" class="btn browse" data-browse="s_shared_dir">Browse…</button></div>
+                  <p class="hint">Leave empty to turn sharing off.</p>
+                </div>
+                <label class="switch-row" id="autostartRow"><span><svg class="i"><use href="/static/icons.svg#i-power"/></svg>Start with Windows</span><input type="checkbox" id="s_start_with_windows" data-key="start_with_windows" class="switch"></label>
+                <label class="switch-row"><span><svg class="i"><use href="/static/icons.svg#i-info"/></svg>Windows notification when files arrive</span><input type="checkbox" id="s_notifications" data-key="notifications" class="switch"></label>
+                <div class="field-grid">
+                  <div class="field">
+                    <label for="s_port">Port</label>
+                    <input id="s_port" data-key="port" type="number" min="1024" max="65535" inputmode="numeric">
+                  </div>
+                  <div class="field">
+                    <label for="s_max_parallel_uploads">Parallel uploads</label>
+                    <input id="s_max_parallel_uploads" data-key="max_parallel_uploads" type="number" min="1" max="8" inputmode="numeric">
+                  </div>
+                  <div class="field">
+                    <label for="s_auto_delete_days">Auto-delete after (days)</label>
+                    <input id="s_auto_delete_days" data-key="auto_delete_days" type="number" min="0" max="3650" inputmode="numeric">
+                    <p class="hint">0 = keep forever</p>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="s_access_key">Access key</label>
+                  <div class="with-btn"><input id="s_access_key" type="text" readonly spellcheck="false"><button type="button" class="btn" id="regenKey">Regenerate</button></div>
+                  <p class="hint">Part of the link and QR code. Regenerating disconnects every other device.</p>
+                </div>
+                <div class="field">
+                  <label for="s_password">Password <span class="muted" id="pwState"></span></label>
+                  <div class="with-btn"><input id="s_password" type="password" autocomplete="new-password" placeholder="Set a new password"><button type="button" class="btn" id="pwRemove">Remove</button></div>
+                  <p class="hint">Optional extra prompt for guests. Also unlocks these settings on other devices.</p>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn primary" id="hostSave">Save changes</button>
+                  <button type="button" class="btn" id="openStorage">Open storage folder</button>
+                  <button type="button" class="btn ghost" id="lockAgain" hidden>Lock</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="card" aria-labelledby="st-speed">
+              <h2 id="st-speed" class="card-title">Speed test</h2>
+              <p class="hint">Sends 100 MB each way between this device and the host to show your real network speed.</p>
+              <div class="speed">
+                <div class="speed-cell"><span class="muted">Download</span><strong id="spDown">—</strong></div>
+                <div class="speed-cell"><span class="muted">Upload</span><strong id="spUp">—</strong></div>
+              </div>
+              <div class="bar"><i id="spBar"></i></div>
+              <button class="btn" id="speedBtn"><svg class="i"><use href="/static/icons.svg#i-gauge"/></svg>Run speed test</button>
+            </section>
+
+            <section class="card" aria-labelledby="st-dl">
+              <h2 id="st-dl" class="card-title">Where downloads are saved</h2>
+              <ul class="help-list plain" id="dlGuide"></ul>
+            </section>
+
+            <section class="card" id="diagCard" aria-labelledby="st-diag" hidden>
+              <h2 id="st-diag" class="card-title">Connection log <span class="badge">This PC only</span></h2>
+              <p class="hint" id="diagAddr"></p>
+              <ul class="diag-list" id="diagList"></ul>
+            </section>
+
+            <section class="card" aria-labelledby="st-run">
+              <h2 id="st-run" class="card-title">Running &amp; quitting Drop</h2>
+              <ul class="help-list">
+                <li><svg class="i"><use href="/static/icons.svg#i-info"/></svg><span>Drop keeps running in the background on the host PC, even when you close this browser tab. Look for the <b>drop icon in the system tray</b> near the clock (it may be hidden under the <b>^</b> arrow).</span></li>
+                <li><svg class="i"><use href="/static/icons.svg#i-power"/></svg><span><b>To quit:</b> right-click the Drop tray icon → <b>Quit</b>. Or use <b>Quit Drop</b> below on the host PC. If the icon is missing: Task Manager → <b>Drop</b> → End task.</span></li>
+                <li><svg class="i"><use href="/static/icons.svg#i-check"/></svg><span>Quitting is safe: notes are saved first, and other devices just show “Reconnecting…” until Drop runs again.</span></li>
+                <li><svg class="i"><use href="/static/icons.svg#i-retry"/></svg><span><b>To start it again:</b> double-click <b>Drop.exe</b>. With <b>Start with Windows</b> on, it also starts silently at every login. Turn that off above to stop it starting automatically.</span></li>
+              </ul>
+              <div class="form-actions" id="quitRow" hidden>
+                <button type="button" class="btn danger" id="quitBtn"><svg class="i"><use href="/static/icons.svg#i-power"/></svg>Quit Drop</button>
+              </div>
+            </section>
+
+            <section class="card" aria-labelledby="st-about">
+              <h2 id="st-about" class="card-title">About</h2>
+              <p class="muted small" id="aboutText"></p>
+              <p class="muted small">Everything stays on your network. No accounts, no cloud, no tracking. Traffic is plain HTTP, so use Drop only on Wi-Fi you trust (home, office, your own hotspot), not public Wi-Fi.</p>
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <button class="tab" data-go="notes"><svg class="i"><use href="/static/icons.svg#i-notes"/></svg><span>Notes</span></button>
+    <button class="tab" data-go="files"><svg class="i"><use href="/static/icons.svg#i-files"/></svg><span>Files</span></button>
+    <button class="tab" data-go="shared"><svg class="i"><use href="/static/icons.svg#i-shared"/></svg><span>Shared</span></button>
+    <button class="tab" data-go="settings"><svg class="i"><use href="/static/icons.svg#i-settings"/></svg><span>Settings</span></button>
+  </nav>
+  <button class="fab" id="fab" aria-label="Send files"><svg class="i"><use href="/static/icons.svg#i-plus"/></svg><span>Send</span></button>
+</div>
+
+<aside class="transfers" id="transfers" aria-label="Transfers" hidden>
+  <header class="tr-head">
+    <div class="tr-summary"><strong id="trTitle">Sending</strong><span id="trSub" class="muted small"></span></div>
+    <button class="icon-btn sm" id="trToggle" aria-label="Collapse transfers" aria-expanded="true"><svg class="i"><use href="/static/icons.svg#i-chev-d"/></svg></button>
+    <button class="icon-btn sm" id="trClose" aria-label="Clear finished transfers"><svg class="i"><use href="/static/icons.svg#i-close"/></svg></button>
+  </header>
+  <div class="bar tr-total"><i id="trBar"></i></div>
+  <ul class="tr-list" id="trList"></ul>
+</aside>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="drop-overlay" id="dropOverlay" aria-hidden="true"><div class="drop-card"><svg class="i"><use href="/static/icons.svg#i-upload"/></svg><strong>Drop to send</strong><span class="muted">Files and folders go to every device</span></div></div>
+<input type="file" id="pickFiles" multiple hidden>
+<input type="file" id="pickFolder" webkitdirectory directory multiple hidden>
+<dialog id="dialog" class="dialog"></dialog>
+<div class="menu" id="menu" role="menu" hidden></div>
+<textarea id="clipHelper" class="clip-helper" aria-hidden="true" tabindex="-1"></textarea>
+</body>
+</html>
