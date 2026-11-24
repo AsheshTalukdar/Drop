@@ -210,6 +210,8 @@ function openMenu(anchor, items) {
 }
 function closeMenu() { menuEl.hidden = true; }
 document.addEventListener("pointerdown", e => { if (!menuEl.hidden && !menuEl.contains(e.target)) closeMenu(); }, true);
+document.addEventListener("scroll", e => { if (!menuEl.hidden && !menuEl.contains(e.target)) closeMenu(); }, true);
+addEventListener("resize", () => { if (!menuEl.hidden) closeMenu(); });
 menuEl.addEventListener("keydown", e => {
   const bs = $$("button", menuEl), i = bs.indexOf(document.activeElement);
   if (e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
@@ -341,8 +343,12 @@ const Notes = {
   init() {
     this.ed = $("#editor");
     this.ed.addEventListener("input", () => this.onInput());
-    this.ed.addEventListener("focus", () => { if (deviceKind !== "desktop") document.body.classList.add("kb"); });
-    this.ed.addEventListener("blur", () => document.body.classList.remove("kb"));
+    /* keyboard open on a touch device → hide the bottom tabs and + Send so the text stays visible */
+    const touch = deviceKind !== "desktop" || (window.matchMedia && matchMedia("(pointer: coarse)").matches);
+    const syncKb = () => document.body.classList.toggle("kb", touch && isEditable(document.activeElement));
+    document.addEventListener("focusin", syncKb);
+    document.addEventListener("focusout", () => setTimeout(syncKb, 50));
+    this.ed.addEventListener("input", () => { if (touch && !document.body.classList.contains("kb")) syncKb(); });
     this.ed.addEventListener("keydown", e => {
       if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault(); document.execCommand("insertText", false, "\t") || this.insertAtCursor("\t");
@@ -479,7 +485,10 @@ const Notes = {
   updateCounts() {
     const v = this.ed.value;
     const words = (v.match(/\S+/g) || []).length;
-    $("#counts").textContent = `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${v.length.toLocaleString()} char${v.length === 1 ? "" : "s"}`;
+    const full = `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${v.length.toLocaleString()} char${v.length === 1 ? "" : "s"}`;
+    const c = $("#counts");
+    c.textContent = innerWidth < 420 ? `${words.toLocaleString()} word${words === 1 ? "" : "s"}` : full;
+    c.title = full;
   },
   updateSaveState() {
     const d = this.cur(), s = $("#saveState"); if (!s) return;
@@ -874,7 +883,12 @@ const Up = {
       });
     }
   },
-  setStatus(j, st, err = "") { j.status = st; j.error = err; this.renderItem(j); },
+  setStatus(j, st, err = "") { j.status = st; j.error = err; this.renderItem(j); this.renderSummarySoon(); },
+  renderSummarySoon() {
+    if (this._sumQueued) return;
+    this._sumQueued = true;
+    requestAnimationFrame(() => { this._sumQueued = false; this.renderSummary(); });
+  },
   async backoff(j) {
     j.retries++;
     if (j.retries > 40) throw Object.assign(new Error("Gave up after many retries"), { fatal: true });
@@ -968,6 +982,16 @@ const Up = {
     const settled = g.jobs.every(j => ["done", "error", "canceled"].includes(j.status));
     if (!settled || g.reported) return;
     g.reported = true;
+    this.renderSummary();
+    // on phones the panel would cover half the screen: collapse it, and clear it once everything succeeded
+    if (innerWidth < 768) {
+      const allDone = () => this.jobs.every(j => ["done", "canceled"].includes(j.status));
+      if (this.jobs.every(j => ["done", "error", "canceled"].includes(j.status))) {
+        $("#transfers").classList.add("collapsed");
+        $("#trToggle").setAttribute("aria-expanded", "false");
+      }
+      setTimeout(() => { if (allDone()) this.clearFinished(); }, 6000);
+    }
     const n = g.jobs.filter(j => j.status === "done").length, bad = g.jobs.filter(j => j.status === "error").length;
     if (n) { wsSend({ type: "sent", count: n }); toast(`Sent ${n} file${n === 1 ? "" : "s"}${bad ? ` · ${bad} failed` : ""}`, { kind: bad ? "error" : "ok" }); }
     else if (bad) toast(`${bad} file${bad === 1 ? "" : "s"} failed`, { kind: "error" });
@@ -1465,6 +1489,8 @@ async function boot() {
   $("#fwDismiss").onclick = () => { store.set("fwDismissed", true); $("#firewallBanner").hidden = true; };
   if (!("webkitdirectory" in document.createElement("input"))) $(".send-folder").hidden = true;
   setupDrop(); setupSplitter(); setupShortcuts();
+  if (deviceKind !== "desktop") $$(".search-input").forEach(i => (i.placeholder = "Search"));
+  addEventListener("resize", debounce(() => Notes.updateCounts(), 150));
   await refreshBoot();
   if (!prefs.name) { prefs.name = S.boot && S.boot.is_host ? S.boot.host_name : defaultName(); store.set("name", prefs.name); }
   Settings.init();
