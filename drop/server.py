@@ -436,6 +436,24 @@ async def h_note_history(request):
     return web.json_response({"history": request.app["notes"].history(nid)})
 
 
+async def h_note_history_clear(request):
+    nid = request.match_info["nid"]
+    if not request.app["notes"].get(nid):
+        return files.jerr(404, "no such note")
+    return web.json_response({"ok": True, "count": request.app["notes"].clear_history(nid)})
+
+
+async def h_note_history_delete(request):
+    nid = request.match_info["nid"]
+    if not request.app["notes"].get(nid):
+        return files.jerr(404, "no such note")
+    try:
+        request.app["notes"].delete_snapshot(nid, request.match_info["sid"])
+    except (ValueError, FileNotFoundError):
+        return files.jerr(404, "no such snapshot")
+    return web.json_response({"ok": True})
+
+
 async def h_note_snapshot(request):
     nid = request.match_info["nid"]
     if not request.app["notes"].get(nid):
@@ -747,6 +765,8 @@ def create_app(settings: Settings, *, trust_loopback: bool = True, port: int | N
     r.add_put("/api/notes/{nid}", h_note_put)
     r.add_delete("/api/notes/{nid}", h_note_delete)
     r.add_get("/api/notes/{nid}/history", h_note_history)
+    r.add_delete("/api/notes/{nid}/history", h_note_history_clear)
+    r.add_delete("/api/notes/{nid}/history/{sid}", h_note_history_delete)
     r.add_post("/api/notes/{nid}/snapshot", h_note_snapshot)
     r.add_post("/api/notes/{nid}/restore", h_note_restore)
     r.add_post("/api/notes/{nid}/send", h_note_send)

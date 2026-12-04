@@ -318,6 +318,38 @@ function renderDevices(list) {
   }));
 }
 
+/* ============================================================ viewport & on-screen keyboard */
+/* The app is sized to the real visible height (100vh is taller than the screen on many phone browsers,
+   which pushed the bottom tabs out of sight). While the on-screen keyboard is open, the bottom tabs and
+   + Send are hidden so they don't sit on top of the text. "Open" is measured from the visible height,
+   not from focus: closing the keyboard with the Back button keeps the text box focused, and the tabs
+   must come back then. */
+function setupViewport() {
+  const root = document.documentElement, body = document.body, vv = window.visualViewport;
+  const touch = deviceKind !== "desktop" || (window.matchMedia && matchMedia("(pointer: coarse)").matches);
+  const tallest = { p: 0, l: 0 };
+  const visibleH = () => (vv ? vv.height * vv.scale : innerHeight);
+  const update = () => {
+    root.style.setProperty("--app-h", innerHeight + "px");
+    const o = innerWidth > innerHeight ? "l" : "p", h = visibleH();
+    const editing = touch && isEditable(document.activeElement);
+    if (!editing || h > tallest[o]) tallest[o] = Math.max(tallest[o], h);
+    // a keyboard takes far more than the browser's own toolbars (~60 px) when they slide in and out
+    const kb = editing && (vv ? tallest[o] - h > 150 : true);
+    if (kb !== body.classList.contains("kb")) {
+      body.classList.toggle("kb", kb);
+      if (!kb && window.scrollY) scrollTo(0, 0);
+    }
+  };
+  const later = () => { update(); setTimeout(update, 120); setTimeout(update, 400); };  // keyboards animate in
+  addEventListener("resize", update);
+  if (vv) vv.addEventListener("resize", update);
+  addEventListener("orientationchange", later);
+  document.addEventListener("focusin", later);
+  document.addEventListener("focusout", () => setTimeout(update, 60));
+  update();
+}
+
 /* ============================================================ notes */
 function diffRegion(a, b) {
   let p = 0; const m = Math.min(a.length, b.length);
@@ -343,12 +375,7 @@ const Notes = {
   init() {
     this.ed = $("#editor");
     this.ed.addEventListener("input", () => this.onInput());
-    /* keyboard open on a touch device → hide the bottom tabs and + Send so the text stays visible */
-    const touch = deviceKind !== "desktop" || (window.matchMedia && matchMedia("(pointer: coarse)").matches);
-    const syncKb = () => document.body.classList.toggle("kb", touch && isEditable(document.activeElement));
-    document.addEventListener("focusin", syncKb);
-    document.addEventListener("focusout", () => setTimeout(syncKb, 50));
-    this.ed.addEventListener("input", () => { if (touch && !document.body.classList.contains("kb")) syncKb(); });
+    setupViewport();
     this.ed.addEventListener("keydown", e => {
       if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault(); document.execCommand("insertText", false, "\t") || this.insertAtCursor("\t");
@@ -573,7 +600,7 @@ const Notes = {
         "-",
         { icon: "i-text", text: prefs.mono ? "Normal font" : "Monospace font", onClick: () => { prefs.mono = !prefs.mono; store.set("mono", prefs.mono); applyEditorPrefs(); $("#prefMono").checked = prefs.mono; } },
         { icon: "i-plus", text: "Larger text", onClick: () => setSize(prefs.size + 1) },
-        { icon: "i-close", text: "Smaller text", onClick: () => setSize(prefs.size - 1) },
+        { icon: "i-minus", text: "Smaller text", onClick: () => setSize(prefs.size - 1) },
         "-",
         { icon: "i-trash", text: "Delete note", danger: true, onClick: () => this.remove() },
       ]);
@@ -599,19 +626,48 @@ const Notes = {
     const id = this.active, d = this.cur();
     let list;
     try { list = (await api("GET", `/api/notes/${id}/history`)).history; } catch (e) { toast(e.message, { kind: "error" }); return; }
-    const body = list.length ? el("ul", { class: "hist-list" }, list.map(h => el("li", {}, el("button", {
-      class: "hist-item", onclick: async () => {
-        dlg.close();
-        try {
-          const r = await api("POST", `/api/notes/${id}/restore`, { snapshot: h.id });
-          toast(`Restored version from ${ago(h.time)}`, { kind: "ok", action: "Undo", ms: 7000, onAction: async () => {
-            try { await api("POST", `/api/notes/${id}/restore`, { snapshot: r.undo }); } catch (e) { toast(e.message, { kind: "error" }); }
-          } });
-        } catch (e) { toast(e.message, { kind: "error" }); }
-      },
-    }, el("strong", { text: `${fmtDate(h.time)} · ${ago(h.time)}` }), el("span", { text: h.preview.slice(0, 120) || "(empty)" })))))
-      : el("div", { class: "empty" }, el("div", { class: "empty-ico" }, icon("i-history")), el("strong", { text: "No history yet" }),
-        el("p", { text: "Drop keeps a snapshot at most once a minute while you edit (last 50)." }));
+    const emptyBox = () => el("div", { class: "empty" }, el("div", { class: "empty-ico" }, icon("i-history")), el("strong", { text: "No history yet" }),
+      el("p", { text: "Drop keeps a snapshot at most once a minute while you edit (last 50)." }));
+    const restore = async h => {
+      dlg.close();
+      try {
+        const r = await api("POST", `/api/notes/${id}/restore`, { snapshot: h.id });
+        toast(`Restored version from ${ago(h.time)}`, { kind: "ok", action: "Undo", ms: 7000, onAction: async () => {
+          try { await api("POST", `/api/notes/${id}/restore`, { snapshot: r.undo }); } catch (e) { toast(e.message, { kind: "error" }); }
+        } });
+      } catch (e) { toast(e.message, { kind: "error" }); }
+    };
+    const body = el("div", { class: "hist-wrap" });
+    const ul = el("ul", { class: "hist-list" });
+    const count = el("p", { class: "hint" });
+    const clearBtn = el("button", { class: "btn sm danger", type: "button", onclick: () => clearAll() }, icon("i-trash"), el("span", { text: "Clear all" }));
+    const sync = () => {
+      const n = ul.children.length;
+      if (!n) { body.replaceChildren(emptyBox()); return; }
+      count.textContent = `${n} saved version${n === 1 ? "" : "s"} · tap one to restore it`;
+    };
+    const removeOne = async (h, li, btn) => {
+      btn.disabled = true;
+      try { await api("DELETE", `/api/notes/${id}/history/${h.id}`); li.remove(); sync(); toast("Version deleted", { kind: "ok" }); }
+      catch (e) { btn.disabled = false; toast(e.message, { kind: "error" }); }
+    };
+    const clearAll = async () => {
+      const n = ul.children.length;
+      const ok = await confirmDialog("Clear all history?", `All ${n} saved version${n === 1 ? "" : "s"} of “${d.name}” will be deleted. The note itself stays as it is. This can't be undone.`, "Clear history", true);
+      if (ok !== "ok") { this.showHistory(); return; }
+      try { const r = await api("DELETE", `/api/notes/${id}/history`); toast(`Cleared ${r.count} version${r.count === 1 ? "" : "s"}`, { kind: "ok" }); }
+      catch (e) { toast(e.message, { kind: "error" }); }
+    };
+    list.forEach(h => {
+      const li = el("li", { class: "hist-row" });
+      const del = el("button", { class: "icon-btn sm hist-del", type: "button", "aria-label": `Delete version from ${fmtDate(h.time)}`, title: "Delete this version" }, icon("i-trash"));
+      del.onclick = ev => { ev.stopPropagation(); removeOne(h, li, del); };
+      li.append(el("button", { class: "hist-item", type: "button", onclick: () => restore(h) },
+        el("strong", { text: `${fmtDate(h.time)} · ${ago(h.time)}` }), el("span", { text: h.preview.slice(0, 120) || "(empty)" })), del);
+      ul.append(li);
+    });
+    if (list.length) body.append(el("div", { class: "hist-bar" }, count, clearBtn), ul);
+    sync();
     openDialog({ title: `History · ${d.name}`, body });
   },
 };
@@ -638,6 +694,7 @@ const extOf = n => (n.lastIndexOf(".") > 0 ? n.slice(n.lastIndexOf(".") + 1).toL
 const kindOf = (name, dir) => (dir ? "folder" : KIND[extOf(name)] || "file");
 const previewable = k => ["image", "video", "audio", "pdf", "text", "code"].includes(k);
 const THUMB = new Set("jpg jpeg png gif webp bmp heic heif avif tif tiff".split(" "));
+const NO_THUMB = new Set();
 
 /* ============================================================ file browser */
 class Browser {
@@ -734,9 +791,11 @@ class Browser {
     cb.checked = sel;
     cb.onclick = ev => { ev.stopPropagation(); cb.checked ? this.sel.add(e.path) : this.sel.delete(e.path); this.render(); };
     let ico;
-    if (!e.dir && THUMB.has(extOf(e.name))) {
+    const thumbKey = `${this.kind}:${e.path}:${e.mtime}`;
+    if (!e.dir && THUMB.has(extOf(e.name)) && !NO_THUMB.has(thumbKey)) {
       ico = el("img", { src: this.url("thumb", { p: e.path }), alt: "", loading: "lazy", decoding: "async" });
-      ico.onerror = () => ico.replaceWith(icon("ft-" + kind, "ft ft-" + kind));
+      // remember failures so the list doesn't ask the host again on every redraw
+      ico.onerror = () => { NO_THUMB.add(thumbKey); ico.replaceWith(icon("ft-" + kind, "ft ft-" + kind)); };
     } else ico = icon("ft-" + kind, "ft ft-" + kind);
     const sub = e.dir ? "Folder · " + fmtDate(e.mtime) : `${fmtBytes(e.size)} · ${fmtDate(e.mtime)}`;
     const acts = el("div", { class: "acts" },
@@ -983,15 +1042,7 @@ const Up = {
     if (!settled || g.reported) return;
     g.reported = true;
     this.renderSummary();
-    // on phones the panel would cover half the screen: collapse it, and clear it once everything succeeded
-    if (innerWidth < 768) {
-      const allDone = () => this.jobs.every(j => ["done", "canceled"].includes(j.status));
-      if (this.jobs.every(j => ["done", "error", "canceled"].includes(j.status))) {
-        $("#transfers").classList.add("collapsed");
-        $("#trToggle").setAttribute("aria-expanded", "false");
-      }
-      setTimeout(() => { if (allDone()) this.clearFinished(); }, 6000);
-    }
+    this.autoHideSoon();
     const n = g.jobs.filter(j => j.status === "done").length, bad = g.jobs.filter(j => j.status === "error").length;
     if (n) { wsSend({ type: "sent", count: n }); toast(`Sent ${n} file${n === 1 ? "" : "s"}${bad ? ` · ${bad} failed` : ""}`, { kind: bad ? "error" : "ok" }); }
     else if (bad) toast(`${bad} file${bad === 1 ? "" : "s"} failed`, { kind: "error" });
@@ -1016,7 +1067,27 @@ const Up = {
     if (t.type !== "batch" && j.uid) api("DELETE", `/api/upload/${j.uid}`).catch(() => {});
     list[0] && this.groupCheck(list[0].group);
   },
+  busy() { return this.jobs.some(j => ["uploading", "queued", "retrying", "paused"].includes(j.status)); },
+  /* once nothing is sending any more, the panel goes away by itself after a few seconds
+     (failed files stay so they can be retried). Hovering or touching the panel postpones it. */
+  autoHideSoon(ms = 4000) {
+    clearTimeout(this.hideTimer);
+    if (this.busy()) return;
+    if (innerWidth < 768 && this.jobs.every(j => j.status !== "error")) {
+      $("#transfers").classList.add("collapsed");
+      $("#trToggle").setAttribute("aria-expanded", "false");
+      this.renderSummary();
+    }
+    this.hideTimer = setTimeout(() => {
+      if (this.busy()) return;
+      const p = $("#transfers");
+      const hovering = matchMedia("(hover: hover)").matches && p.matches(":hover");  // touch screens keep :hover stuck after a tap
+      if (hovering && !p.hidden) return this.autoHideSoon(2500);
+      this.clearFinished();
+    }, ms);
+  },
   clearFinished() {
+    clearTimeout(this.hideTimer);
     this.jobs = this.jobs.filter(j => !["done", "canceled"].includes(j.status));
     this.tasks = this.tasks.filter(t => t.jobs.some(j => this.jobs.includes(j)));
     this.groups = this.groups.filter(g => g.jobs.some(j => this.jobs.includes(j)));
@@ -1207,14 +1278,19 @@ function showConnect() {
 const Settings = {
   data: null,
   init() {
-    const name = $("#prefName");
+    const name = $("#prefName"), nameSave = $("#prefNameSave");
     name.value = prefs.name;
-    name.addEventListener("change", () => {
+    const saveName = () => {
       const v = name.value.trim().slice(0, 40) || defaultName();
-      prefs.name = v; name.value = v; store.set("name", v);
+      name.value = v; nameSave.disabled = true;
+      if (v === prefs.name) return;
+      prefs.name = v; store.set("name", v);
       wsSend({ type: "hello", name: v, kind: deviceKind, did: DID });
       toast("Device name saved", { kind: "ok" });
-    });
+    };
+    name.addEventListener("input", () => { nameSave.disabled = name.value.trim() === prefs.name; });
+    name.addEventListener("change", saveName);
+    $("#prefNameForm").addEventListener("submit", e => { e.preventDefault(); saveName(); name.blur(); });
     $$("#themeSeg [data-theme-opt]").forEach(b => b.onclick = () => setTheme(b.dataset.themeOpt));
     const snd = $("#prefSound"); snd.checked = prefs.sound;
     snd.onchange = () => { prefs.sound = snd.checked; store.set("sound", prefs.sound); if (prefs.sound) chime(); };

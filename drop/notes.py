@@ -241,6 +241,31 @@ class NoteStore:
     def snapshot(self, nid: str) -> str:
         return self._snapshot(self.notes[nid])
 
+    def delete_snapshot(self, nid: str, sid: str) -> None:
+        """Delete one history snapshot. Raises FileNotFoundError if it doesn't exist."""
+        if nid not in self.notes:
+            raise KeyError(nid)
+        if not sid.isdigit():
+            raise ValueError("bad snapshot id")
+        (self.hist / nid / f"{sid}.txt").unlink()
+
+    def clear_history(self, nid: str) -> int:
+        """Delete every snapshot of a note; returns how many were removed. The note itself is kept."""
+        if nid not in self.notes:
+            raise KeyError(nid)
+        d = self.hist / nid
+        n = 0
+        if d.exists():
+            for p in d.glob("*.txt"):
+                try:
+                    p.unlink()
+                    n += 1
+                except OSError:
+                    log.warning("could not delete snapshot %s", p)
+        # the next edit starts a fresh history instead of waiting for the one-minute gap
+        self.notes[nid].last_snapshot = 0.0
+        return n
+
     def restore(self, nid: str, sid: str):
         """Restore a snapshot; the current text is snapshotted first so it can be undone."""
         note = self.notes[nid]

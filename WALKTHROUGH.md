@@ -115,7 +115,7 @@ Now each entry shows where it is: **"This PC (the host)"** or the device's addre
 - Several notes as **tabs**. **+** adds one. Double-click a tab to rename it. Drag tabs to reorder them (⋯ menu → Move left/right on phones). Delete is in the ⋯ menu.
 - Typing appears on every other device within a fraction of a second. You'll see "**Rahim's Phone is typing…**". Two people can type at once: edits in different places are merged, and your cursor never jumps.
 - **Auto-save**: each note is a real text file at `G:\DROP\Notes\<name>.txt`, saved about 1 second after you stop typing. "**Saved ✓**" means it's on disk. It survives restarts and power cuts.
-- **History**: up to 50 versions per note (at most one per minute). Click one to restore it; the restore itself can be undone.
+- **History**: up to 50 versions per note (at most one per minute). Click one to restore it; the restore itself can be undone. Delete a single version with its 🗑 button, or remove them all with **Clear all** (the note's text stays).
 - Buttons: **Copy**, **Paste** (on phones use long-press → Paste; browsers block clipboard reading on local pages), **Clear** (undo available), **History**, **Send as file** (puts a .txt in Files for everyone).
 - **Save .txt**:
   - On the **host PC**: the note is *already* a file in `G:\DROP\Notes`, so this opens File Explorer at it (no copy in Downloads).

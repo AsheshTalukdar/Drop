@@ -100,7 +100,7 @@ Every file sent goes to the host's **Received** folder and appears on **all** de
 - Same name twice? Nothing is overwritten. The new one becomes `name (1).ext`.
 - There is no size limit except free disk space on the host (Drop checks first and tells you if it won't fit).
 
-The **transfer panel** shows each file's progress, speed (MB/s) and time left, plus a total. You can **pause**, **resume** and **cancel**. If Wi-Fi drops or the phone screen turns off, the transfer retries by itself and **continues where it stopped**. It doesn't start over.
+The **transfer panel** shows each file's progress, speed (MB/s) and time left, plus a total. You can **pause**, **resume** and **cancel**. If Wi-Fi drops or the phone screen turns off, the transfer retries by itself and **continues where it stopped**. It doesn't start over. When everything is sent, the panel closes by itself after a few seconds (files that failed stay listed so you can retry them).
 
 ### Getting files
 - Tap a file to **preview** it (pictures, video, music, PDF, text) or **download** it.
@@ -115,7 +115,7 @@ The **transfer panel** shows each file's progress, speed (MB/s) and time left, p
 - What you type shows up on the other devices in a fraction of a second. If someone else is typing you'll see "*Rahim's Phone is typing…*". Two people can type at the same time; your cursor never jumps.
 - Notes save automatically to `Drop\Notes\<name>.txt` and survive restarts and power cuts. **Saved ✓** means it's on disk.
 - **Copy** · **Paste** · **Clear** (can be undone) · **Save .txt** (downloads the note to *this* device; Ctrl+S) · **Send as file** (puts it in Received for everyone) · **History**.
-- **History** keeps up to 50 snapshots per note (at most one a minute while editing). Click one to restore it; the restore can be undone too.
+- **History** keeps up to 50 snapshots per note (at most one a minute while editing). Click one to restore it; the restore can be undone too. The 🗑 button next to a version deletes just that one, and **Clear all** deletes the whole history of the note (the note itself is kept).
 - ⋯ menu: monospace font and text size (saved per device).
 
 > On phones, the browser doesn't let web pages read the clipboard over a local (http) connection. Use **long-press → Paste** in the note instead. **Copy** works everywhere.

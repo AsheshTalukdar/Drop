@@ -198,3 +198,52 @@ async def test_history_api_restore(guest, monkeypatch):
     assert body["text"] == "first" and body["undo"]
     r = await guest.post(f"/api/notes/{nid}/restore", json={"snapshot": "../../etc"})
     assert r.status == 404
+
+
+def test_delete_one_snapshot_and_clear_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(notes_mod, "SNAPSHOT_EVERY", 0)
+    s = make_store(tmp_path)
+    nid = s.order[0]
+    for i in range(4):
+        s.set_text(nid, f"v{i}")
+    hist = s.history(nid)
+    assert len(hist) == 4
+    s.delete_snapshot(nid, hist[1]["id"])
+    assert [h["preview"] for h in s.history(nid)] == ["v3", "v1", "v0"]
+    with pytest.raises(FileNotFoundError):
+        s.delete_snapshot(nid, hist[1]["id"])
+    with pytest.raises(ValueError):
+        s.delete_snapshot(nid, "../x")
+    assert s.clear_history(nid) == 3
+    assert s.history(nid) == []
+    # the note itself is untouched, and a new edit starts a fresh history right away
+    assert s.get(nid).text == "v3"
+    monkeypatch.setattr(notes_mod, "SNAPSHOT_EVERY", 60)
+    s.set_text(nid, "after clear")
+    assert [h["preview"] for h in s.history(nid)] == ["after clear"]
+
+
+async def test_history_api_delete_and_clear(guest, monkeypatch):
+    monkeypatch.setattr(notes_mod, "SNAPSHOT_EVERY", 0)
+    nid = (await (await guest.get("/api/notes")).json())["order"][0]["id"]
+    snaps = []
+    for t in ("one", "two", "three"):
+        await guest.put(f"/api/notes/{nid}", json={"text": t})
+        snaps.append((await (await guest.post(f"/api/notes/{nid}/snapshot")).json())["id"])
+    n = len((await (await guest.get(f"/api/notes/{nid}/history")).json())["history"])
+    r = await guest.delete(f"/api/notes/{nid}/history/{snaps[0]}")
+    assert r.status == 200
+    hist = (await (await guest.get(f"/api/notes/{nid}/history")).json())["history"]
+    assert len(hist) == n - 1 and snaps[0] not in [h["id"] for h in hist]
+    assert (await guest.delete(f"/api/notes/{nid}/history/{snaps[0]}")).status == 404
+    assert (await guest.delete(f"/api/notes/{nid}/history/..%2F..%2Fsettings")).status == 404
+    assert (await guest.delete("/api/notes/nope/history")).status == 404
+    r = await guest.delete(f"/api/notes/{nid}/history")
+    assert (await r.json())["count"] == n - 1
+    assert (await (await guest.get(f"/api/notes/{nid}/history")).json())["history"] == []
+    assert (await (await guest.get(f"/api/notes/{nid}")).json())["text"] == "three"
+
+
+async def test_history_api_needs_access_key(make_client):
+    c = await make_client(host=False)
+    assert (await c.delete("/api/notes/abc/history")).status == 401

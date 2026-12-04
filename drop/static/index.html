@@ -68,14 +68,14 @@
           <button class="icon-btn sm" id="addNote" aria-label="New note" title="New note"><svg class="i"><use href="/static/icons.svg#i-plus"/></svg></button>
         </div>
         <div class="toolbar" role="toolbar" aria-label="Note actions">
-          <button class="tb" data-note="copy" title="Copy all"><svg class="i"><use href="/static/icons.svg#i-copy"/></svg><span>Copy</span></button>
-          <button class="tb" data-note="paste" title="Paste"><svg class="i"><use href="/static/icons.svg#i-paste"/></svg><span>Paste</span></button>
-          <button class="tb" data-note="clear" title="Clear"><svg class="i"><use href="/static/icons.svg#i-eraser"/></svg><span>Clear</span></button>
+          <button class="tb" data-note="copy" data-short="Copy" title="Copy all"><svg class="i"><use href="/static/icons.svg#i-copy"/></svg><span>Copy</span></button>
+          <button class="tb" data-note="paste" data-short="Paste" title="Paste"><svg class="i"><use href="/static/icons.svg#i-paste"/></svg><span>Paste</span></button>
+          <button class="tb" data-note="clear" data-short="Clear" title="Clear"><svg class="i"><use href="/static/icons.svg#i-eraser"/></svg><span>Clear</span></button>
           <span class="tb-sep"></span>
-          <button class="tb" data-note="save" title="Save as .txt (Ctrl+S)"><svg class="i"><use href="/static/icons.svg#i-save"/></svg><span>Save .txt</span></button>
-          <button class="tb" data-note="send" title="Send to Files as a .txt"><svg class="i"><use href="/static/icons.svg#i-send"/></svg><span>Send as file</span></button>
-          <button class="tb" data-note="history" title="History"><svg class="i"><use href="/static/icons.svg#i-history"/></svg><span>History</span></button>
-          <button class="tb tb-more" data-note="more" title="More" aria-label="More note options"><svg class="i"><use href="/static/icons.svg#i-more"/></svg></button>
+          <button class="tb" data-note="save" data-short="Save" title="Save as .txt (Ctrl+S)"><svg class="i"><use href="/static/icons.svg#i-save"/></svg><span>Save .txt</span></button>
+          <button class="tb" data-note="send" data-short="Send" title="Send to Files as a .txt"><svg class="i"><use href="/static/icons.svg#i-send"/></svg><span>Send as file</span></button>
+          <button class="tb" data-note="history" data-short="History" title="History"><svg class="i"><use href="/static/icons.svg#i-history"/></svg><span>History</span></button>
+          <button class="tb tb-more" data-note="more" data-short="More" title="More" aria-label="More note options"><svg class="i"><use href="/static/icons.svg#i-more"/></svg></button>
         </div>
         <div class="editor-wrap">
           <textarea id="editor" class="editor" spellcheck="false" autocapitalize="sentences" aria-label="Note text" placeholder="Type or paste anything. It appears on your other devices instantly."></textarea>
@@ -141,8 +141,11 @@
               <h2 id="st-dev" class="card-title">This device</h2>
               <div class="field">
                 <label for="prefName">Device name</label>
-                <input id="prefName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Rahim's Phone">
-                <p class="hint">Shown to your other devices.</p>
+                <form class="with-btn" id="prefNameForm">
+                  <input id="prefName" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="e.g. Rahim's Phone">
+                  <button type="submit" class="btn primary" id="prefNameSave" disabled>Save</button>
+                </form>
+                <p class="hint">Shown to your other devices. Everything else in this card is saved as soon as you change it.</p>
               </div>
               <div class="field">
                 <span class="label" id="themeLbl">Theme</span>

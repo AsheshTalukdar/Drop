@@ -23,7 +23,7 @@ Mark each line ✅ / ❌ and note the device, OS, browser and network.
 - [ ] Add to Home screen on Android → icon, opens standalone (no address bar).
 
 ## 2. PC ↔ laptop
-- [ ] Laptop → host: drag 20 mixed files onto the page; transfer panel shows per-file progress, MB/s, time left and the batch total.
+- [ ] Laptop → host: drag 20 mixed files onto the page; transfer panel shows per-file progress, MB/s, time left and the batch total; it closes by itself ~4 s after the last file is done.
 - [ ] Host → laptop: download a 4 GB+ file; size and name correct (including non-English names like `Отчёт.pdf`, `日本.txt`).
 - [ ] Pause / resume / cancel a large upload. Cancelled files don't appear in Received.
 - [ ] Unplug Wi-Fi on the laptop for 20 s mid-upload of a 2 GB file → plug back → it resumes from where it stopped (not 0 %).
@@ -36,6 +36,9 @@ Mark each line ✅ / ❌ and note the device, OS, browser and network.
 - [ ] Host → phone: download a file; video **previews** and seeking works (Range requests).
 - [ ] Phone screen off during an upload for 1 minute → on again → upload continues or resumes; connection pill returns to "Connected".
 - [ ] Toast + sound on the host ("Phone A sent 3 files") and a Windows notification.
+- [ ] Phone: tap into a note → keyboard opens, bottom tabs and + Send hide. Close the keyboard with the **Back** button/gesture (without tapping elsewhere) → the tabs come back.
+- [ ] Phone: bottom tabs (Notes / Files / Settings) are visible on first load in Chrome and Samsung Internet, with the address bar shown and hidden.
+- [ ] Phone: note toolbar shows labels (Copy, Paste, Clear, Save, Send, History, More); Settings → Device name → **Save** works.
 
 ## 4. Android ↔ Android via host
 - [ ] Phone A sends a folder; phone B sees it appear live and downloads one file and the whole folder as zip.
@@ -58,7 +61,7 @@ Mark each line ✅ / ❌ and note the device, OS, browser and network.
 - [ ] Both type at the same time in **different** places (top and bottom) → both edits survive; neither cursor jumps.
 - [ ] Both type at the **same** spot → last writer wins, nobody's cursor jumps, at most the last keystroke is lost.
 - [ ] Create, rename, reorder (drag on desktop, ⋯ → Move on phone) and delete notes → everyone sees the change.
-- [ ] Copy (on the phone over http too), Paste, Clear → Undo, Save .txt, Send as file, History → restore → Undo.
+- [ ] Copy (on the phone over http too), Paste, Clear → Undo, Save .txt, Send as file, History → restore → Undo; delete one version; Clear all (note text unchanged).
 - [ ] Word / character count and "Saving… / Saved ✓" are correct.
 
 ## 8. Restart persistence
