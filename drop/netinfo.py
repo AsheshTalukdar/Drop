@@ -43,6 +43,15 @@ def lan_ips() -> list[str]:
     return good or ["127.0.0.1"]
 
 
+def local_name() -> str:
+    """'<pc-name>.local' if the PC name is a valid network name (Windows 10+ answers it via mDNS)."""
+    import re
+    name = socket.gethostname().strip().lower()
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name) and not name.isdigit():
+        return name + ".local"
+    return ""
+
+
 def local_addresses() -> set[str]:
     return {"127.0.0.1", "::1", "::ffff:127.0.0.1", *lan_ips()}
 

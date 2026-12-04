@@ -18,6 +18,7 @@ from aiohttp import web
 
 from . import __version__, autostart, files, netinfo
 from .config import RESTART_KEYS, Settings, SettingsError, new_access_key, storage_paths
+from .devices import DeviceRegistry
 from .notes import NoteStore
 from .security import RateLimiter, secret_equal, token
 from .ws import Hub
@@ -27,7 +28,7 @@ log = logging.getLogger("drop.server")
 STATIC = Path(__file__).parent / "static"
 PUBLIC_PATHS = {"/favicon.svg", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png",
                 "/favicon.ico", "/api/auth/password", "/api/auth/key"}
-COOKIE_KEY, COOKIE_PW, COOKIE_ADMIN = "drop_k", "drop_p", "drop_a"
+COOKIE_KEY, COOKIE_PW, COOKIE_ADMIN, COOKIE_DEV = "drop_k", "drop_p", "drop_a", "drop_d"
 
 
 # ------------------------------------------------------------------ helpers
@@ -117,6 +118,7 @@ LOCK_REASONS = {
     "no_key": "This address has no access key in it.",
     "bad_key": "That access key is wrong or out of date. The host may have made a new one.",
     "old_cookie": "This device's saved access is out of date. The host may have made a new key.",
+    "removed": "The host removed this device, or didn't allow it to join.",
 }
 
 
@@ -208,6 +210,7 @@ async def auth_middleware(request: web.Request, handler):
                 note_event(app, ip, "Opened Drop with the link's key", True, request.headers.get("User-Agent", ""))
                 resp = enter_page(path)
                 _cookie(resp, COOKIE_KEY, key_token(app))
+                resp.del_cookie(COOKIE_DEV, path="/")
                 return resp
         else:
             limiter.fail(ip)
@@ -222,12 +225,62 @@ async def auth_middleware(request: web.Request, handler):
             return password_page()
         return api_or_page(request, {"error": "password required"}, password_page(status=401))
 
+    # which device is this? (one record per browser; see devices.py)
+    reg: DeviceRegistry = app["devices"]
+    dev_cookie = request.cookies.get(COOKIE_DEV, "")
+    dev = reg.get(dev_cookie)
+    new_dev = False
+    if dev is None:
+        if dev_cookie and not key_ok:
+            return refused(request, {"error": "removed"}, locked_page(reason="removed"), "device was removed by the host")
+        agent = short_ua(request.headers.get("User-Agent", "")) or "Browser"
+        dev = reg.recent(ip, agent)
+        if dev is None:
+            dev = reg.add("pending" if s["approve_new_devices"] else "allowed", ip, agent)
+            if dev is None:
+                return api_or_page(request, {"error": "too many waiting"},
+                                   page("Busy", "<h1>Too many devices are waiting</h1><p>Ask the host to allow or "
+                                        "remove the devices that are waiting, then try again.</p>", 429))
+            if dev["status"] == "pending":
+                ask_host_to_allow(app, dev)
+        new_dev = True
+    if dev["status"] == "pending":
+        resp = api_or_page(request, {"error": "pending"}, waiting_page())
+        if new_dev:
+            _cookie(resp, COOKIE_DEV, dev["id"])
+        return resp
+    reg.seen(dev, ip)
+    request["device"] = dev
+
     request["authed"] = True
     request["admin"] = bool(s["password"]) and secret_equal(request.cookies.get(COOKIE_ADMIN, ""), admin_token(app))
     resp = await handler(request)
-    if key_ok and isinstance(resp, web.StreamResponse) and not resp.prepared:
-        _cookie(resp, COOKIE_KEY, key_token(app))
+    if isinstance(resp, web.StreamResponse) and not resp.prepared:
+        if key_ok:
+            _cookie(resp, COOKIE_KEY, key_token(app))
+        if new_dev:
+            _cookie(resp, COOKIE_DEV, dev["id"])
     return resp
+
+
+def waiting_page():
+    resp = page("Waiting", """<h1>Waiting for the host</h1>
+<p>The host PC has to allow this device first. A message has appeared on the host: click <b>Allow</b> there.</p>
+<p>This page opens Drop by itself as soon as you're allowed.</p>""", 403)
+    resp.headers["Refresh"] = "3"
+    return resp
+
+
+def ask_host_to_allow(app, dev: dict):
+    """A new device is waiting: tell the host's open Drop pages, and pop up a Windows notification."""
+    log.info("device waiting for approval: %s from %s", dev["agent"], dev["ip"])
+    app["hub"].send_to_hosts_soon({"type": "approve", "device": DeviceRegistry.public(dev)})
+    notify = app.get("notify")
+    if notify:
+        try:
+            notify(f"A new device wants to join Drop: {dev['agent']} ({dev['ip']}). Open Drop to allow it.")
+        except Exception:
+            log.exception("notify failed")
 
 
 @web.middleware
@@ -258,6 +311,7 @@ async def h_key(request: web.Request):
         note_event(app, ip, "Opened Drop with a typed key", True, request.headers.get("User-Agent", ""))
         resp = enter_page("/")
         _cookie(resp, COOKIE_KEY, key_token(app))
+        resp.del_cookie(COOKIE_DEV, path="/")
         return resp
     limiter.fail(ip)
     log.info("refused %s: wrong typed access key", ip)
@@ -329,12 +383,16 @@ def connect_info(app, request=None):
     port = app["port"]
     ips = current_ips(app)
     host_hdr = request.host.split(":")[0] if request is not None else None
+    local = netinfo.local_name()
     return {
         "ips": ips,
         "port": port,
         "key": s["access_key"],
         "urls": {ip: netinfo.make_url(ip, port, s["access_key"]) for ip in ips},
         "current_host": host_hdr,
+        # Windows answers "<pc name>.local" on the home network by itself: an address that survives
+        # the router handing out a new IP. Not every phone can look these names up, so it's the extra option.
+        "local_url": netinfo.make_url(local, port, s["access_key"]) if local else "",
     }
 
 
@@ -350,6 +408,7 @@ async def h_bootstrap(request):
         "has_shared": bool(s["shared_dir"]) and Path(s["shared_dir"]).is_dir(),
         "first_run": app["first_run"],
         "connect": connect_info(app, request),
+        "pending_devices": [DeviceRegistry.public(d) for d in app["devices"].pending()] if request["admin"] else [],
     })
 
 
@@ -401,6 +460,9 @@ async def h_note_put(request):
         except ValueError as e:
             return files.jerr(400, str(e))
         _notes_meta_broadcast(app)
+    if isinstance(data.get("pinned"), bool):
+        store.set_pinned(nid, data["pinned"])
+        _notes_meta_broadcast(app)
     if "text" in data and isinstance(data["text"], str):
         rev = store.set_text(nid, data["text"])
         app["hub"].broadcast_soon({"type": "note", "id": nid, "text": data["text"], "rev": rev})
@@ -434,6 +496,18 @@ async def h_note_history(request):
     if not request.app["notes"].get(nid):
         return files.jerr(404, "no such note")
     return web.json_response({"history": request.app["notes"].history(nid)})
+
+
+async def h_note_version(request):
+    """One saved version's full text (History → see what changed)."""
+    nid = request.match_info["nid"]
+    if not request.app["notes"].get(nid):
+        return files.jerr(404, "no such note")
+    try:
+        text = request.app["notes"].snapshot_text(nid, request.match_info["sid"])
+    except (ValueError, FileNotFoundError):
+        return files.jerr(404, "no such snapshot")
+    return web.json_response({"id": request.match_info["sid"], "text": text})
 
 
 async def h_note_history_clear(request):
@@ -485,8 +559,45 @@ async def h_note_send(request):
         return files.jerr(404, "no such note")
     tmp = app["rt"]["paths"]["tmp"] / f"note-{n.id}.txt"
     tmp.write_text(n.text, encoding="utf-8", newline="")
-    dest = await app["uploads"].finalize({"path": n.file}, tmp)
+    dest = await app["uploads"].finalize({"path": n.file, "from": files.sender(request)}, tmp)
     return web.json_response({"ok": True, "path": dest})
+
+
+# ---- devices ----
+async def h_devices(request):
+    if not request["admin"]:
+        return files.jerr(403, "Only the host can see the device list")
+    app = request.app
+    online = app["hub"].online_pids()
+    devs = sorted(app["devices"].devices.values(), key=lambda d: (d["status"] != "pending", -d["last_seen"]))
+    return web.json_response({"devices": [DeviceRegistry.public(d, d["pid"] in online) for d in devs],
+                              "approve_new_devices": app["settings"]["approve_new_devices"]})
+
+
+async def h_device_allow(request):
+    if not request["admin"]:
+        return files.jerr(403, "Only the host can allow devices")
+    d = request.app["devices"].allow(request.match_info["pid"])
+    if not d:
+        return files.jerr(404, "No such device")
+    log.info("device allowed: %s (%s)", d.get("name") or d["agent"], d["ip"])
+    request.app["hub"].send_to_hosts_soon({"type": "devices"})
+    return web.json_response({"ok": True})
+
+
+async def h_device_remove(request):
+    """Remove (or refuse) a device: it must open the link / scan the QR code again to come back."""
+    if not request["admin"]:
+        return files.jerr(403, "Only the host can remove devices")
+    app = request.app
+    pid = request.match_info["pid"]
+    d = app["devices"].remove(pid)
+    if not d:
+        return files.jerr(404, "No such device")
+    log.info("device removed: %s (%s)", d.get("name") or d["agent"], d["ip"])
+    await app["hub"].disconnect_device(pid)
+    app["hub"].send_to_hosts_soon({"type": "devices"})
+    return web.json_response({"ok": True})
 
 
 # ---- settings ----
@@ -719,6 +830,7 @@ async def _periodic(app):
 async def _on_startup(app):
     app["uploads"].cleanup_stale()
     files.purge_trash(app["rt"]["paths"]["trash"])
+    app["finfo"].bind(app["rt"]["paths"]["root"]).prune(app["rt"]["paths"]["received"])
     app["bg"] = asyncio.get_running_loop().create_task(_periodic(app))
 
 
@@ -730,6 +842,7 @@ async def _on_shutdown(app):
 async def _on_cleanup(app):
     app["bg"].cancel()
     app["notes"].flush_all()
+    app["finfo"].save()
 
 
 def create_app(settings: Settings, *, trust_loopback: bool = True, port: int | None = None,
@@ -743,6 +856,7 @@ def create_app(settings: Settings, *, trust_loopback: bool = True, port: int | N
     app["first_run"] = settings.first_run
     app["native_picker"] = native_picker
     app["rt"]["paths"] = storage_paths(settings["storage_dir"])
+    app["devices"] = DeviceRegistry(Path(settings.path).parent / "devices.json")
     hub = Hub(app)
     app["hub"] = hub
 
@@ -767,6 +881,7 @@ def create_app(settings: Settings, *, trust_loopback: bool = True, port: int | N
     r.add_get("/api/notes/{nid}/history", h_note_history)
     r.add_delete("/api/notes/{nid}/history", h_note_history_clear)
     r.add_delete("/api/notes/{nid}/history/{sid}", h_note_history_delete)
+    r.add_get("/api/notes/{nid}/history/{sid}", h_note_version)
     r.add_post("/api/notes/{nid}/snapshot", h_note_snapshot)
     r.add_post("/api/notes/{nid}/restore", h_note_restore)
     r.add_post("/api/notes/{nid}/send", h_note_send)
@@ -780,6 +895,9 @@ def create_app(settings: Settings, *, trust_loopback: bool = True, port: int | N
     r.add_post("/api/open_storage", h_open_storage)
     r.add_post("/api/quit", h_quit)
     r.add_get("/api/diag", h_diag)
+    r.add_get("/api/devices", h_devices)
+    r.add_post("/api/devices/{pid}/allow", h_device_allow)
+    r.add_post("/api/devices/{pid}/remove", h_device_remove)
     r.add_post("/api/notes/{nid}/reveal", h_note_reveal)
     files.setup_routes(app)
 

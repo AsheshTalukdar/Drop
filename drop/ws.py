@@ -22,10 +22,20 @@ class Client:
     name: str = "Device"
     kind: str = "desktop"  # desktop | phone | tablet
     did: str = ""  # stable id per browser (localStorage): several tabs count as one device
+    pid: str = ""  # public id of the device record (devices.py); empty for the host
     since: float = field(default_factory=time.time)
 
     def public(self):
-        return {"id": self.id, "name": self.name, "kind": self.kind, "host": self.is_host}
+        return {"id": self.id, "name": self.name, "kind": self.kind, "host": self.is_host, "did": self.did}
+
+
+def _clean_url(url) -> str | None:
+    if not isinstance(url, str):
+        return None
+    url = url.strip()
+    if len(url) > 2000 or not url.startswith(("http://", "https://")) or any(ch.isspace() for ch in url):
+        return None
+    return url
 
 
 class Hub:
@@ -53,6 +63,31 @@ class Hub:
         c = self.clients.get(cid)
         if c:
             await self._send(c, json.dumps(msg))
+
+    def send_soon(self, cid: str, msg: dict):
+        asyncio.get_event_loop().create_task(self.send(cid, msg))
+
+    async def send_to(self, targets: list[Client], msg: dict):
+        data = json.dumps(msg)
+        if targets:
+            await asyncio.gather(*(self._send(c, data) for c in targets if not c.ws.closed))
+
+    def send_to_hosts_soon(self, msg: dict):
+        asyncio.get_event_loop().create_task(self.send_to([c for c in self.clients.values() if c.is_host], msg))
+
+    def targets(self, sender: Client, to) -> list[Client]:
+        """Everyone except the sender, or only the tabs of one device (to = its did)."""
+        if to:
+            return [c for c in self.clients.values() if c.did == to and c.id != sender.id]
+        return [c for c in self.clients.values() if c.id != sender.id]
+
+    def online_pids(self) -> set[str]:
+        return {c.pid for c in self.clients.values() if c.pid}
+
+    async def disconnect_device(self, pid: str):
+        for c in list(self.clients.values()):
+            if c.pid == pid:
+                await c.ws.close(code=4003, message=b"removed by the host")
 
     def devices(self):
         """One entry per browser; several tabs of the same browser are grouped."""
@@ -89,7 +124,9 @@ class Hub:
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8 * 1024 * 1024, compress=False)
         await ws.prepare(request)
         cid = secrets.token_hex(6)
-        c = Client(ws=ws, id=cid, ip=request.remote or "", is_host=request.get("is_host", False))
+        dev = request.get("device")
+        c = Client(ws=ws, id=cid, ip=request.remote or "", is_host=request.get("is_host", False),
+                   pid=dev["pid"] if dev else "")
         self.clients[cid] = c
         notes = self.app["notes"]
         try:
@@ -107,6 +144,8 @@ class Hub:
                     did = str(m.get("did") or "")[:40]
                     first = not c.did
                     c.did = did if did.isalnum() else ""
+                    if dev:
+                        self.app["devices"].seen(dev, c.ip, name=c.name, kind=c.kind)
                     if first:
                         log.info("device connected: %s (%s, %s)", c.name, c.kind, c.ip)
                     if first and not c.is_host:  # the connection log is about *other* devices
@@ -134,18 +173,30 @@ class Hub:
                     await self.broadcast({"type": "typing", "id": m.get("id"), "by": cid, "name": c.name},
                                          exclude=cid)
                 elif t == "sent":
-                    # a device finished sending a batch of files
+                    # a device finished sending a batch of files, to everyone or to one device
                     count = int(m.get("count") or 0)
+                    to = str(m.get("to") or "")[:40]
+                    paths = [p for p in (m.get("paths") or []) if isinstance(p, str) and len(p) < 1000][:500]
                     if count > 0:
-                        text = f"{c.name} sent {count} file{'s' if count != 1 else ''}"
-                        await self.broadcast({"type": "toast", "text": text, "kind": "received", "by": cid},
-                                             exclude=cid)
+                        plural = "s" if count != 1 else ""
+                        targets = self.targets(c, to)
+                        text = f"{c.name} sent you {count} file{plural}" if to else f"{c.name} sent {count} file{plural}"
+                        await self.send_to(targets, {"type": "toast", "text": text, "kind": "received", "by": cid,
+                                                     "paths": paths if to else []})
                         notify = self.app.get("notify")
-                        if notify and not c.is_host and self.app["settings"]["notifications"]:
+                        to_host = not to or any(x.is_host for x in targets)
+                        if notify and to_host and not c.is_host and self.app["settings"]["notifications"]:
                             try:
                                 notify(text)
                             except Exception:
                                 log.exception("notify failed")
+                elif t == "link":
+                    url = _clean_url(m.get("url"))
+                    if url:
+                        to = str(m.get("to") or "")[:40]
+                        targets = self.targets(c, to)
+                        await self.send_to(targets, {"type": "link", "url": url, "name": c.name})
+                        await ws.send_json({"type": "link_sent", "count": len({x.did or x.id for x in targets})})
                 elif t == "ping":
                     await ws.send_json({"type": "pong"})
         finally:

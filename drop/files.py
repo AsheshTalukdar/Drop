@@ -24,7 +24,9 @@ log = logging.getLogger("drop.files")
 BUF = 1 << 20  # 1 MB I/O buffer
 SPACE_MARGIN = 64 * 1024 * 1024
 STALE_PART_SECONDS = 24 * 3600
-TRASH_SECONDS = 30
+TRASH_SECONDS = 30  # a delete can be undone this long
+PROGRESS_PIECE = 16 << 20  # downloads with a progress bar are sent in pieces of this size
+PROGRESS_EVERY = 0.25  # seconds between progress messages
 IMAGE_EXT = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"}
 
 
@@ -36,6 +38,139 @@ def content_disposition(name: str, inline: bool = False) -> str:
     ascii_name = name.encode("ascii", "replace").decode().replace('"', "_").replace("?", "_")
     quoted = urllib.parse.quote(name, safe="")
     return f"{'inline' if inline else 'attachment'}; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
+
+
+def sender(request) -> str:
+    """Name of the device making this request: the page sends it in X-Drop-From."""
+    raw = urllib.parse.unquote(request.headers.get("X-Drop-From", ""))
+    name = "".join(ch for ch in raw if ch.isprintable()).strip()[:40]
+    if name:
+        return name
+    dev = request.get("device")
+    if dev and dev.get("name"):
+        return dev["name"]
+    return request.app["settings"]["device_name"] if request.get("is_host") else ""
+
+
+class FileInfo:
+    """Who sent each received file: {path inside Received: {"from": name}}.
+
+    Kept in <storage>/.drop-files.json (outside Received, so it never shows up as a file).
+    Saved a moment after changes, so a batch of 500 small files is one write, not 500.
+    """
+
+    NAME = ".drop-files.json"
+
+    def __init__(self):
+        self.root: Path | None = None
+        self.data: dict[str, dict] = {}
+        self._timer = None
+
+    def bind(self, root: Path) -> "FileInfo":
+        root = Path(root)
+        if root != self.root:
+            if self.root is not None and self._timer:
+                self.save()
+            self.root, self.data = root, {}
+            try:
+                raw = json.loads((root / self.NAME).read_text(encoding="utf-8"))
+                self.data = {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, dict)}
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                log.warning("file info unreadable (%s); starting empty", e)
+        return self
+
+    def get(self, rel: str) -> dict | None:
+        return self.data.get(rel)
+
+    def set(self, rel: str, who: str):
+        if who:
+            self.data[rel] = {"from": who}
+            self.save_soon()
+
+    def _under(self, rel: str):
+        return [k for k in self.data if k == rel or k.startswith(rel + "/")]
+
+    def move(self, old: str, new: str):
+        keys = self._under(old)
+        for k in keys:
+            self.data[new + k[len(old):]] = self.data.pop(k)
+        if keys:
+            self.save_soon()
+
+    def pop(self, rel: str) -> dict:
+        out = {k: self.data.pop(k) for k in self._under(rel)}
+        if out:
+            self.save_soon()
+        return out
+
+    def restore(self, entries: dict, old: str | None = None, new: str | None = None):
+        for k, v in (entries or {}).items():
+            if old is not None and new is not None and (k == old or k.startswith(old + "/")):
+                k = new + k[len(old):]
+            self.data[k] = v
+        if entries:
+            self.save_soon()
+
+    def prune(self, received: Path):
+        """Forget files that are gone (deleted in Explorer, auto-delete, …)."""
+        gone = [k for k in self.data if not (received / k).exists()]
+        for k in gone:
+            del self.data[k]
+        if gone:
+            self.save()
+
+    def save_soon(self):
+        if self._timer:
+            return
+        try:
+            self._timer = asyncio.get_running_loop().call_later(1.0, self.save)
+        except RuntimeError:
+            self.save()
+
+    def save(self):
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        if self.root is None:
+            return
+        try:
+            tmp = self.root / (self.NAME + ".tmp")
+            tmp.write_text(json.dumps(self.data), encoding="utf-8")
+            os.replace(tmp, self.root / self.NAME)
+        except OSError:
+            log.exception("could not save file info")
+
+
+class Progress:
+    """Sends download progress to the browser tab that asked for it, over its WebSocket.
+
+    The file itself still goes straight from disk to the network (sendfile), so showing
+    progress doesn't slow the download down.
+    """
+
+    def __init__(self, app, cid: str, tid: str, total: int, name: str):
+        self.hub, self.cid, self.tid, self.total, self.name = app["hub"], cid, tid, total, name
+        self.last = 0.0
+        self.send(0)
+
+    def send(self, sent: int, done: bool = False, error: str = "", force: bool = False):
+        now = time.monotonic()
+        if not (force or done or error) and now - self.last < PROGRESS_EVERY:
+            return
+        self.last = now
+        self.hub.send_soon(self.cid, {"type": "dl", "tid": self.tid, "name": self.name, "sent": sent,
+                                      "total": self.total, "done": done, "error": error})
+
+
+def progress_for(request, name: str, total: int) -> Progress | None:
+    tid, cid = request.query.get("tid", ""), request.query.get("ws", "")
+    if not (tid.isalnum() and cid.isalnum() and len(tid) <= 32 and len(cid) <= 32):
+        return None
+    if cid not in request.app["hub"].clients:
+        return None
+    return Progress(request.app, cid, tid, total, name)
 
 
 def free_space(path: Path) -> int:
@@ -84,7 +219,11 @@ SENDFILE_PIECE = 1 << 30  # Windows TransmitFile rejects counts >= 2 GB (WinErro
 
 
 class BigFileResponse(web.FileResponse):
-    """FileResponse that calls sendfile in pieces below 2 GB, so huge files work on Windows."""
+    """FileResponse that calls sendfile in pieces below 2 GB, so huge files work on Windows.
+
+    With a Progress object it uses smaller pieces and reports after each one."""
+
+    progress: Progress | None = None
 
     async def _sendfile(self, request, fobj, offset, count):
         writer = await web.StreamResponse.prepare(self, request)
@@ -92,25 +231,42 @@ class BigFileResponse(web.FileResponse):
         transport = request.transport
         if transport is None:
             raise ConnectionResetError("Connection lost")
+        pr = self.progress
+        if pr:
+            pr.total = count
         if self.compression:
             return await self._sendfile_fallback(writer, fobj, offset, count)
+        piece = PROGRESS_PIECE if pr else SENDFILE_PIECE
         done = 0
         try:
             while done < count:
-                n = min(SENDFILE_PIECE, count - done)
+                n = min(piece, count - done)
                 await loop.sendfile(transport, fobj, offset + done, n)
                 done += n
+                if pr:
+                    pr.send(done)
         except NotImplementedError:
-            return await self._sendfile_fallback(writer, fobj, offset + done, count - done)
+            w = await self._sendfile_fallback(writer, fobj, offset + done, count - done)
+            if pr:
+                pr.send(count, done=True)
+            return w
+        except (ConnectionError, asyncio.CancelledError):
+            if pr:
+                pr.send(done, error="Stopped")
+            raise
         await web.StreamResponse.write_eof(self)
+        if pr:
+            pr.send(count, done=True)
         return writer
 
 
-def file_response(root: Path, rel: str, inline: bool):
+def file_response(root: Path, rel: str, inline: bool, request=None):
     p = safe_resolve(root, rel)
     if not p.is_file():
         raise FileNotFoundError(rel)
     resp = BigFileResponse(p, chunk_size=BUF)
+    if request is not None and not inline:
+        resp.progress = progress_for(request, p.name, p.stat().st_size)
     resp.headers["Content-Disposition"] = content_disposition(p.name, inline)
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -125,10 +281,11 @@ def file_response(root: Path, rel: str, inline: bool):
 class _ThreadWriter:
     """File-like object used by zipfile in a worker thread; pushes bytes to an aiohttp response."""
 
-    def __init__(self, loop, resp):
-        self.loop, self.resp = loop, resp
+    def __init__(self, loop, resp, progress: Progress | None = None):
+        self.loop, self.resp, self.progress = loop, resp, progress
         self.buf = bytearray()
         self.closed = False
+        self.sent = 0
 
     def write(self, b):
         self.buf += b
@@ -141,6 +298,11 @@ class _ThreadWriter:
             data = bytes(self.buf)
             self.buf.clear()
             asyncio.run_coroutine_threadsafe(self.resp.write(data), self.loop).result()
+            self.sent += len(data)
+            if self.progress:
+                # zip headers make the real size a little bigger than the estimate: never show 100% early
+                shown = min(self.sent, max(0, self.progress.total - 1))
+                self.loop.call_soon_threadsafe(self.progress.send, shown)
 
     def flush(self):
         pass
@@ -200,21 +362,38 @@ def _write_zip(writer: _ThreadWriter, entries):
     writer.push()
 
 
-async def zip_response(request: web.Request, root: Path, rels: list[str], name: str):
+def _zip_plan(root: Path, rels: list[str]):
     entries = list(zip_entries(root, rels))  # validates every path before we start sending
+    total = 0
+    for path, _, is_dir in entries:
+        if not is_dir:
+            try:
+                total += path.stat().st_size
+            except OSError:
+                pass
+    return entries, total
+
+
+async def zip_response(request: web.Request, root: Path, rels: list[str], name: str):
+    loop = asyncio.get_running_loop()
+    entries, total = await loop.run_in_executor(None, _zip_plan, root, rels)
     resp = web.StreamResponse(headers={
         "Content-Type": "application/zip",
         "Content-Disposition": content_disposition(name),
         "Cache-Control": "no-store",
     })
     await resp.prepare(request)
-    loop = asyncio.get_running_loop()
-    writer = _ThreadWriter(loop, resp)
+    pr = progress_for(request, name, total)
+    writer = _ThreadWriter(loop, resp, pr)
     try:
         await loop.run_in_executor(None, _write_zip, writer, entries)
         await resp.write_eof()
+        if pr:
+            pr.send(writer.sent, done=True)
     except (ConnectionResetError, ConnectionError, asyncio.CancelledError, RuntimeError) as e:
         log.info("zip download aborted: %s", e)
+        if pr:
+            pr.send(writer.sent, error="Stopped")
     return resp
 
 
@@ -304,8 +483,10 @@ class Uploads:
                 os.utime(dest, (t, t))
             except (OSError, ValueError, OverflowError):
                 pass
+        rel = dest.relative_to(recv.resolve()).as_posix()
+        self.app["finfo"].bind(self.paths["root"]).set(rel, meta.get("from", ""))
         self.app["hub"].broadcast_soon({"type": "files", "scope": "received"})
-        return dest.relative_to(recv.resolve()).as_posix()
+        return rel
 
     def cleanup_stale(self):
         now = time.time()
@@ -355,6 +536,10 @@ def setup_routes(app: web.Application):
     r = app.router
     up = Uploads(app)
     app["uploads"] = up
+    app["finfo"] = FileInfo()
+
+    def finfo() -> FileInfo:
+        return app["finfo"].bind(app["rt"]["paths"]["root"])
 
     def recv_root():
         return app["rt"]["paths"]["received"]
@@ -384,11 +569,17 @@ def setup_routes(app: web.Application):
         async def h_list(request):
             root = root_fn()
             data = await asyncio.get_running_loop().run_in_executor(None, list_dir, root, request.query.get("p", ""))
+            if prefix == "files":
+                info = finfo()
+                for e in data["entries"]:
+                    i = info.get(e["path"])
+                    if i:
+                        e["from"] = i.get("from", "")
             return web.json_response(data)
 
         @guard
         async def h_dl(request):
-            return file_response(root_fn(), request.query.get("p", ""), request.query.get("inline") == "1")
+            return file_response(root_fn(), request.query.get("p", ""), request.query.get("inline") == "1", request)
 
         @guard
         async def h_zip(request):
@@ -450,8 +641,10 @@ def setup_routes(app: web.Application):
         if dest.exists() and dest.resolve() != src:
             return jerr(409, "An item with that name already exists")
         os.rename(src, dest)
+        new_rel = dest.relative_to(root.resolve()).as_posix()
+        finfo().move(src.relative_to(root.resolve()).as_posix(), new_rel)
         app["hub"].broadcast_soon({"type": "files", "scope": "received"})
-        return web.json_response({"ok": True, "path": dest.relative_to(root.resolve()).as_posix()})
+        return web.json_response({"ok": True, "path": new_rel})
 
     def _purge(tok):
         item = trash.pop(tok, None)
@@ -465,22 +658,26 @@ def setup_routes(app: web.Application):
         if not isinstance(rels, list) or not rels:
             return jerr(400, "nothing to delete")
         root = recv_root()
+        rr = root.resolve()
         targets = []
         for rel in rels:
             p = safe_resolve(root, rel)
-            if p == root.resolve():
+            if p == rr:
                 return jerr(400, "cannot delete the Received folder")
             if p.exists():
                 targets.append(p)
         tok = secrets.token_hex(8)
         tdir = app["rt"]["paths"]["trash"] / tok
+        info = finfo()
         moved = []
         for i, p in enumerate(targets):
             slot = tdir / str(i)
             slot.mkdir(parents=True, exist_ok=True)
+            rel = p.relative_to(rr).as_posix()
             shutil.move(str(p), str(slot / p.name))
-            moved.append((str(slot / p.name), str(p)))
-        trash[tok] = {"dir": str(tdir), "items": moved}
+            # who sent it is kept with the item, so Undo brings that back too
+            moved.append((str(slot / p.name), str(p), rel, info.pop(rel)))
+        trash[tok] = {"dir": str(tdir), "root": str(rr), "items": moved}
         asyncio.get_running_loop().call_later(TRASH_SECONDS, _purge, tok)
         app["hub"].broadcast_soon({"type": "files", "scope": "received"})
         return web.json_response({"ok": True, "token": tok, "count": len(moved), "undo_seconds": TRASH_SECONDS})
@@ -490,11 +687,16 @@ def setup_routes(app: web.Application):
         item = trash.pop(str(data.get("token")), None)
         if not item:
             return jerr(410, "Too late to undo")
-        for t, orig in item["items"]:
+        rr = Path(item["root"])
+        for t, orig, rel, meta in item["items"]:
             o = Path(orig)
             o.parent.mkdir(parents=True, exist_ok=True)
             dest = o if not o.exists() else unique_path(o.parent, o.name)
             shutil.move(t, str(dest))
+            try:
+                finfo().restore(meta, rel, dest.relative_to(rr).as_posix())
+            except ValueError:  # the storage folder changed meanwhile
+                pass
         shutil.rmtree(item["dir"], ignore_errors=True)
         app["hub"].broadcast_soon({"type": "files", "scope": "received"})
         return web.json_response({"ok": True})
@@ -533,7 +735,8 @@ def setup_routes(app: web.Application):
         if free < size + SPACE_MARGIN:
             return jerr(507, "Not enough free space on the host", free=free, need=size)
         uid = secrets.token_hex(10)
-        meta = {"id": uid, "path": clean, "size": size, "fp": fp, "mtime": data.get("mtime"), "created": time.time()}
+        meta = {"id": uid, "path": clean, "size": size, "fp": fp, "mtime": data.get("mtime"), "created": time.time(),
+                "from": sender(request)}
         part = up._part_path(uid)
         part.touch()
         if size == 0:
@@ -599,6 +802,7 @@ def setup_routes(app: web.Application):
             up.batches.pop(k, None)
         done = up.batches.setdefault(bid, (now, set()))[1] if bid else set()
         reader = await request.multipart()
+        who = sender(request)
         meta = None
         results = []
         idx = 0
@@ -633,7 +837,7 @@ def setup_routes(app: web.Application):
                         if not chunk:
                             break
                         await loop.run_in_executor(None, f.write, chunk)
-                dest = await up.finalize({"path": "/".join(parts), "mtime": m.get("mtime")}, tmp)
+                dest = await up.finalize({"path": "/".join(parts), "mtime": m.get("mtime"), "from": who}, tmp)
             finally:
                 tmp.unlink(missing_ok=True)
             done.add(idx)

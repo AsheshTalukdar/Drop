@@ -49,6 +49,7 @@ def _defaults() -> dict[str, Any]:
         "auto_delete_days": 0,
         "max_parallel_uploads": 3,
         "notifications": True,
+        "approve_new_devices": False,
     }
 
 
@@ -116,6 +117,7 @@ VALIDATORS = {
     "auto_delete_days": _v_int(0, 3650),
     "max_parallel_uploads": _v_int(1, 8),
     "notifications": _v_bool,
+    "approve_new_devices": _v_bool,
 }
 
 HOST_ONLY_KEYS = set(VALIDATORS)  # every server setting is a host setting

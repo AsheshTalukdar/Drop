@@ -12,18 +12,19 @@ async def test_no_key_shows_locked_page(make_client):
 
 async def test_static_assets_are_public(make_client):
     c = await make_client()
-    for path in ("/static/app.css", "/static/app.js", "/favicon.svg", "/manifest.webmanifest"):
+    for path in ("/static/app.css", "/favicon.svg", "/manifest.webmanifest",
+                 *(f"/static/{n}.js" for n in ("core", "notes", "files", "uploads", "settings", "main"))):
         r = await c.get(path)
         assert r.status == 200, path
 
 
 async def test_static_is_gzipped_and_cacheable(make_client):
     c = await make_client()
-    r = await c.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    r = await c.get("/static/main.js", headers={"Accept-Encoding": "gzip"})
     assert r.headers["Content-Encoding"] == "gzip"
     assert r.headers["Content-Type"].startswith("text/javascript")
     etag = r.headers["ETag"]
-    r2 = await c.get("/static/app.js", headers={"If-None-Match": etag})
+    r2 = await c.get("/static/main.js", headers={"If-None-Match": etag})
     assert r2.status == 304
 
 

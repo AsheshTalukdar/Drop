@@ -39,6 +39,7 @@ class Note:
     rev: int = 0
     saved_rev: int = 0
     last_snapshot: float = 0.0
+    pinned: bool = False
 
 
 class NoteStore:
@@ -70,7 +71,7 @@ class NoteStore:
                 continue
             p = self.dir / fname
             text = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
-            self.notes[nid] = Note(nid, name, fname, text)
+            self.notes[nid] = Note(nid, name, fname, text, pinned=bool(m.get("pinned")))
             self.order.append(nid)
             known.add(fname.lower())
         # pick up .txt files added by hand
@@ -82,10 +83,15 @@ class NoteStore:
             self.order.append(nid)
         if not self.order:
             self.create("Clipboard")
+        self._pinned_first()
         self._save_meta()
 
+    def _pinned_first(self):
+        self.order.sort(key=lambda i: not self.notes[i].pinned)  # stable: keeps the order inside each group
+
     def _save_meta(self):
-        data = {"order": [{"id": n.id, "name": n.name, "file": n.file} for n in (self.notes[i] for i in self.order)]}
+        data = {"order": [{"id": n.id, "name": n.name, "file": n.file, **({"pinned": True} if n.pinned else {})}
+                          for n in (self.notes[i] for i in self.order)]}
         atomic_write(self.dir / META, json.dumps(data, indent=1))
 
     def _write(self, note: Note):
@@ -150,7 +156,7 @@ class NoteStore:
 
     # -- API ---------------------------------------------------------------
     def meta(self):
-        return [{"id": n.id, "name": n.name} for n in (self.notes[i] for i in self.order)]
+        return [{"id": n.id, "name": n.name, "pinned": n.pinned} for n in (self.notes[i] for i in self.order)]
 
     def full_state(self):
         return {
@@ -212,6 +218,18 @@ class NoteStore:
         if sorted(ids) != sorted(self.order):
             raise ValueError("order must list every note exactly once")
         self.order = list(ids)
+        self._pinned_first()
+        self._save_meta()
+
+    def set_pinned(self, nid: str, pinned: bool):
+        """Pinned notes stay at the front of the tabs."""
+        note = self.notes[nid]
+        note.pinned = bool(pinned)
+        if note.pinned:  # newly pinned goes to the end of the pinned group
+            self.order.remove(nid)
+            n_pinned = sum(1 for i in self.order if self.notes[i].pinned)
+            self.order.insert(n_pinned, nid)
+        self._pinned_first()
         self._save_meta()
 
     def set_text(self, nid: str, text: str) -> int | None:
@@ -240,6 +258,13 @@ class NoteStore:
 
     def snapshot(self, nid: str) -> str:
         return self._snapshot(self.notes[nid])
+
+    def snapshot_text(self, nid: str, sid: str) -> str:
+        if nid not in self.notes:
+            raise KeyError(nid)
+        if not sid.isdigit():
+            raise ValueError("bad snapshot id")
+        return (self.hist / nid / f"{sid}.txt").read_text(encoding="utf-8", errors="replace")
 
     def delete_snapshot(self, nid: str, sid: str) -> None:
         """Delete one history snapshot. Raises FileNotFoundError if it doesn't exist."""

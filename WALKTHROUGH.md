@@ -115,7 +115,10 @@ Now each entry shows where it is: **"This PC (the host)"** or the device's addre
 - Several notes as **tabs**. **+** adds one. Double-click a tab to rename it. Drag tabs to reorder them (⋯ menu → Move left/right on phones). Delete is in the ⋯ menu.
 - Typing appears on every other device within a fraction of a second. You'll see "**Rahim's Phone is typing…**". Two people can type at once: edits in different places are merged, and your cursor never jumps.
 - **Auto-save**: each note is a real text file at `G:\DROP\Notes\<name>.txt`, saved about 1 second after you stop typing. "**Saved ✓**" means it's on disk. It survives restarts and power cuts.
-- **History**: up to 50 versions per note (at most one per minute). Click one to restore it; the restore itself can be undone. Delete a single version with its 🗑 button, or remove them all with **Clear all** (the note's text stays).
+- **History**: up to 50 versions per note (at most one per minute). Tap one to **see what changed** compared with the note now (green = comes back if you restore, red = goes away), then **Restore** or **Back**. The restore itself can be undone. Delete a single version with its 🗑 button, or remove them all with **Clear all** (the note's text stays).
+- **Search all notes**: 🔍 next to the tabs, or **Ctrl+Shift+F**. Tap a result and the note opens with the match selected.
+- **Pin** (⋯ menu): pinned notes stay first in the tabs, with a pin icon, on every device.
+- **Checklist view** (⋯ menu): the same note shown as tick boxes. Each line is an item; ticking writes `- [x]` (unticked: `- [ ]`) into the text, so the other devices see it like any edit. **Add an item** at the bottom, **Remove ticked** to clear done items (undo available), **Edit as text** to go back. Checklist/text is remembered per note on each device.
 - Buttons: **Copy**, **Paste** (on phones use long-press → Paste; browsers block clipboard reading on local pages), **Clear** (undo available), **History**, **Send as file** (puts a .txt in Files for everyone).
 - **Save .txt**:
   - On the **host PC**: the note is *already* a file in `G:\DROP\Notes`, so this opens File Explorer at it (no copy in Downloads).
@@ -130,11 +133,35 @@ Now each entry shows where it is: **"This PC (the host)"** or the device's addre
 - Everything goes to the host: `G:\DROP\Received\…`, and appears on every device instantly.
 - Folders keep their full structure. Same name twice → `name (1).ext`; nothing is ever overwritten.
 - Big files go in 8 MB pieces. If Wi-Fi drops, the upload waits, retries, and **continues where it stopped**. Pause, resume and cancel per file.
+- **Send to**: *Everyone* (default) or one device that's online right now. The files still go to Received (everyone can see them in Files), but only the chosen device gets "**X sent you 3 files**" with a **Download** button (on the host PC: **Show**, since the files are already there). A sent folder downloads as one zip.
+- Every file shows who sent it ("· from Rahim's Phone").
+- **Send a link**: the 🔗 button at the top. Pick a device (or everyone); it pops up there with **Open**. Handy for a page you found on the PC that you want on the phone.
+
+### Phone to phone
+There's no direct phone-to-phone connection. Both phones talk to the PC running Drop, and that's what makes it work with nothing installed on the phones.
+
+**Set up (once):**
+1. On the PC, start **Drop.exe** (it sits in the tray).
+2. Put both phones on the **same Wi-Fi** as the PC (or connect the PC and the other phone to one phone's hotspot).
+3. On each phone, scan the QR code (PC: sidebar, the QR button, or tray → **Show QR code**) and open the link. Optional: Chrome ⋮ → **Add to Home screen** so Drop opens like an app.
+4. Give each phone a clear name: **Settings → This device → Name** (e.g. "Rahim's Pixel"). That's the name the other phone picks.
+
+**Send:**
+1. Phone A: tap **+ Send** → **Send to: Rahim's Pixel** → **Files** (or **Folder**) and pick.
+2. Phone B: a pop-up says "**Phone A sent you 3 files**" → tap **Download**. Progress shows in the transfer panel.
+3. Missed the pop-up? Everything is in **Files** on every device; the line under each file says who sent it.
+
+For text, use **Notes** (what you type shows up on the other phone as you type), and for a web page use **Send a link**.
+
+**Speed:** the file crosses the Wi-Fi twice (phone A → PC, then PC → phone B), but each leg runs at full speed with large pieces and no compression, and phone B can start downloading as soon as phone A finishes. On Wi-Fi a direct phone-to-phone link wouldn't be faster: both phones still share the same router, which carries the bytes twice either way. For the best speed, plug the PC into the router with a cable and use 5 GHz Wi-Fi.
+
+**Why not direct (WebRTC) or HTTPS?** A direct browser-to-browser link is often *slower* than plain uploads for big files, needs both phones to stay on the page, and is a big rewrite. HTTPS on a local network needs a self-signed certificate: every phone shows a scary warning, and Android Chrome then refuses the features that need a "secure" page anyway. Drop stays on plain http inside your own network (see section 10).
 
 ### Getting files
 - Tap a file: preview (images, video, audio, PDF, text), or the download button.
 - Folder → ⋯ → **Download as zip** (made on the fly, starts immediately, any size).
 - Tick several items → **Download zip** or **Delete** (Delete can be undone for 30 seconds).
+- Downloads appear in the transfer panel with speed and progress. The browser still saves the file the normal way, at full speed; Drop only reports how far it got.
 - Search (**Ctrl+K**) and sort at the top.
 
 ### On the host PC
@@ -183,7 +210,8 @@ Drop shows the right steps for the browser you're using in **Settings → Where 
 | Card | Who | What |
 |---|---|---|
 | **This device** | everyone | Name shown to others, theme (Auto/Light/Dark), notification sound, monospace notes, text size. Saved only in this browser. |
-| **Connect another device** | everyone | QR code, link + Copy, address picker if the PC has several network connections |
+| **Connect another device** | everyone | QR code, link + Copy, the **name link** (`http://<pc>.local:port/`, survives the router changing the PC's number), address picker if the PC has several network connections |
+| **Devices** | host (or guests who know the password) | Every device that connected (name, browser, address, online/last seen) with **Remove**, and **Ask me before a new device can join** |
 | **Host settings** | host (or guests who know the password) | Storage folder, shared folder, start with Windows, notifications, port, parallel uploads, auto-delete, access key (Regenerate), password |
 | **Where downloads are saved** | everyone | Explains section 7 for your browser |
 | **Phone can't connect?** | everyone | The fixes from section 12, starting with the Android 16/17 "Local network" permission. A short reminder also sits under every QR code. |
@@ -199,6 +227,8 @@ Host settings explained:
 - **Auto-delete after N days**: 0 = keep forever.
 - **Access key → Regenerate**: everyone else is disconnected and must scan the new QR. Use it if the link got shared with someone it shouldn't.
 - **Password**: an extra prompt for guests. Guests who know it can also unlock Host settings from their device.
+- **Devices → Remove**: that browser is signed out at once (its page closes) and needs the QR code again to come back.
+- **Devices → Ask me before a new device can join**: a new device that opens the link waits on "Waiting for the host to allow this device". The PC (and anyone with Host settings open) gets **Allow a new device?** with **Allow** / **Don't allow**. Devices already in the list stay allowed. Scanning the QR code again after a Remove makes a new device, so with this on it needs your OK again.
 
 ---
 
@@ -207,6 +237,7 @@ Host settings explained:
 - Nothing leaves your network: no cloud, no account, no tracking, no internet needed.
 - Every link carries a secret key. The browser keeps proof of it in a protected cookie (never the key itself).
 - 10 wrong keys or passwords → that device is blocked for 1 minute.
+- Each browser gets its own device cookie. **Settings → Devices** shows them all, can remove any of them, and can make new ones wait for your OK.
 - File names and paths are checked strictly, so nobody can reach files outside Drop's folders. The Shared folder is read-only.
 - Traffic is **plain http inside your network**. Use Drop at home, at the office, or on your own hotspot; **not on public Wi-Fi**.
 
@@ -273,8 +304,10 @@ Today all devices must share one network. Options for later:
 | Received files | `G:\DROP\Received\` |
 | Notes (plain .txt) | `G:\DROP\Notes\` |
 | Note history | `G:\DROP\Notes\.history\` (hidden) |
-| Unfinished uploads, trash for undo | `G:\DROP\.tmp\`, `G:\DROP\.trash\` (hidden, cleaned automatically) |
+| Unfinished uploads, deleted files waiting for Undo | `G:\DROP\.tmp\`, `G:\DROP\.trash\` (hidden, cleaned automatically) |
+| Who sent each file | `G:\DROP\.drop-files.json` (hidden) |
 | Settings | `%APPDATA%\Drop\settings.json` |
+| Device list | `%APPDATA%\Drop\devices.json` |
 | Log | `%APPDATA%\Drop\drop.log` |
 | The app | `Drop.exe` (one file; copy it anywhere) |
 
@@ -286,6 +319,8 @@ Today all devices must share one network. Options for later:
 - **Page:** plain HTML/CSS/JavaScript, about 40 KB gzipped, no frameworks, nothing loaded from the internet.
 - **Live notes:** each keystroke burst is sent over the WebSocket (debounced ~70 ms). The server keeps the latest text (last write wins) and broadcasts it. Each browser merges a remote change with its own unsent edits and shifts the cursor so it doesn't jump. Saving is a temp file + atomic rename, about 1 s after the last change.
 - **Uploads:** files over 2 MB are sent in 8 MB chunks to `.tmp/<id>.part`. The server only accepts a chunk at the exact current offset, so a broken connection resumes from what's really on disk. Small files are batched into one request. On completion, the file is renamed into `Received/` (never overwriting).
-- **Downloads:** streamed with `Range` support (video seeking, resume). Files over 2 GB are sent in pieces because of a Windows limit. Folder zips are built on the fly while downloading, uncompressed (ZIP_STORED / zip64), so memory stays tiny.
+- **Downloads:** streamed with `Range` support (video seeking, resume). Files over 2 GB are sent in pieces because of a Windows limit. Folder zips are built on the fly while downloading, uncompressed (ZIP_STORED / zip64), so memory stays tiny. When the page asks for progress, the file is sent in 16 MB pieces through the same fast system call and the server reports bytes sent over that page's WebSocket at most 4 times a second; without it nothing changes.
+- **Devices:** each browser gets an HttpOnly `drop_d` cookie (a random secret). `devices.json` keeps a public id, name, browser, address and status (allowed / pending) for each. An unknown cookie without the key is refused, which is how **Remove** signs a device out.
+- **Send to one device:** a WebSocket message with the target's browser id; the hub forwards it only to that device's tabs.
 - **Access:** `?k=KEY` → the server sets an HttpOnly, SameSite=Strict cookie holding an HMAC of the key, then the page moves to the clean URL itself (a plain redirect would lose the cookie when the link was opened from another app). The host PC (127.0.0.1 or its own address) is trusted without a key.
-- **Tests:** 141 automated tests (`.venv\Scripts\python -m pytest`), including 2 GB streaming tests that check memory stays low.
+- **Tests:** about 180 automated tests (`.venv\Scripts\python -m pytest`), including 2 GB streaming tests that check memory stays low.

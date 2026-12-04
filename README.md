@@ -79,6 +79,10 @@ You can also see or switch it off in **Task Manager → Startup apps → Drop**.
    No camera? Type the link shown under the QR code into the phone's browser. It looks like `http://192.168.1.20:8000/?k=Ab3dEf7h`.
 3. The phone is now connected and stays connected: next time just open `http://192.168.1.20:8000/` (the key is remembered).
 
+**An address that doesn't change:** the Connect panel also shows a **name link** like `http://my-pc.local:8000/`. It keeps working when the router gives the PC a new number, on Windows, Mac, iPhone and most Android phones. If a phone can't open it, use the number link.
+
+**Ask before a new device joins** (optional): **Settings → Devices** on the host. When it's on, a new phone waits on a "Waiting for the host" page until you click **Allow** on the PC. The same card lists every device that ever connected, with **Remove** to sign one out at once.
+
 **Several network addresses?** If your PC has more than one network adapter (Wi-Fi + cable, VPN, virtual machines), the Connect panel shows a list of addresses. Pick the one that starts like your router (usually `192.168.x.x`).
 
 ### Add Drop to your Android home screen
@@ -92,18 +96,25 @@ In Chrome on the phone: open Drop → **⋮** menu → **Add to Home screen** �
 
 ## 4b. Sending files and folders
 
-Every file sent goes to the host's **Received** folder and appears on **all** devices immediately.
+Every file sent goes to the host's **Received** folder and appears on **all** devices immediately. The list shows who sent each file ("· from Rahim's Phone").
 
 - **Phone:** tap the big **+ Send** button, then choose **Files** or **Folder**.
 - **Computer:** click **Send files** or **Folder**, or simply **drag files and folders onto the page**, or press **Ctrl+V** to send a copied file or screenshot.
+- **Send to one device:** the send sheet (and the Files header on a computer) has a **Send to** menu: *Everyone* or one device that's online. The files still land in Received, and the chosen device gets a pop-up with a **Download** button, so it doesn't have to go looking for them.
 - Folders keep their full structure (sub-folders included).
 - Same name twice? Nothing is overwritten. The new one becomes `name (1).ext`.
 - There is no size limit except free disk space on the host (Drop checks first and tells you if it won't fit).
 
 The **transfer panel** shows each file's progress, speed (MB/s) and time left, plus a total. You can **pause**, **resume** and **cancel**. If Wi-Fi drops or the phone screen turns off, the transfer retries by itself and **continues where it stopped**. It doesn't start over. When everything is sent, the panel closes by itself after a few seconds (files that failed stay listed so you can retry them).
 
+### Phone to phone
+Both phones connect to the PC running Drop (scan its QR code, same Wi-Fi). Then on phone A: **+ Send** → **Send to: Phone B** → **Files**. Phone B gets "Phone A sent you 3 files" with a **Download** button. The file goes phone A → PC → phone B, at full Wi-Fi speed both ways. Details and tips: [WALKTHROUGH.md](WALKTHROUGH.md#phone-to-phone).
+
+### Send a link
+The 🔗 button at the top sends a web address to one device or all of them. It pops up there with an **Open** button. The last 10 links a device received are listed in the same window.
+
 ### Getting files
-- Tap a file to **preview** it (pictures, video, music, PDF, text) or **download** it.
+- Tap a file to **preview** it (pictures, video, music, PDF, text) or **download** it. Downloads show in the transfer panel with their speed and progress (the browser saves the file as usual).
 - Download a whole **folder as a zip** (⋯ menu → Download as zip). The zip is created on the fly, so even huge folders start downloading immediately.
 - Tick several items → **Download zip** or **Delete**.
 - **Rename** and **Delete** are in the ⋯ menu. A delete can be **undone** from the message that appears (for 30 seconds).
@@ -115,7 +126,9 @@ The **transfer panel** shows each file's progress, speed (MB/s) and time left, p
 - What you type shows up on the other devices in a fraction of a second. If someone else is typing you'll see "*Rahim's Phone is typing…*". Two people can type at the same time; your cursor never jumps.
 - Notes save automatically to `Drop\Notes\<name>.txt` and survive restarts and power cuts. **Saved ✓** means it's on disk.
 - **Copy** · **Paste** · **Clear** (can be undone) · **Save .txt** (downloads the note to *this* device; Ctrl+S) · **Send as file** (puts it in Received for everyone) · **History**.
-- **History** keeps up to 50 snapshots per note (at most one a minute while editing). Click one to restore it; the restore can be undone too. The 🗑 button next to a version deletes just that one, and **Clear all** deletes the whole history of the note (the note itself is kept).
+- **History** keeps up to 50 snapshots per note (at most one a minute while editing). Tap one to **see what changed** (green lines come back, red lines go away) and **Restore** it; the restore can be undone too. The 🗑 button next to a version deletes just that one, and **Clear all** deletes the whole history of the note (the note itself is kept).
+- **Search all notes:** the 🔍 next to the tabs (or **Ctrl+Shift+F**). Tap a result to jump to it.
+- ⋯ menu → **Pin note** keeps it first in the tabs. **Checklist view** shows the note as tick boxes: each line is an item, ticking one writes `- [x]` into the text so it syncs like any edit. **Remove ticked** clears done items; **Edit as text** goes back.
 - ⋯ menu: monospace font and text size (saved per device).
 
 > On phones, the browser doesn't let web pages read the clipboard over a local (http) connection. Use **long-press → Paste** in the note instead. **Copy** works everywhere.
@@ -142,6 +155,7 @@ In **Settings → Shared folder** on the host, choose a folder (for example your
 | Auto-delete after (days) | Delete received files older than this. 0 = keep forever | 0 |
 | Access key | Secret part of the link/QR. **Regenerate** disconnects every other device; they must scan the new QR | random |
 | Password | Optional extra prompt for guests; also unlocks host settings from other devices | off |
+| Devices | Every device that connected, with **Remove**; **Ask me before a new device can join** | ask: off |
 
 **Speed test** (Settings): sends 100 MB each way between this device and the host and shows your real network speed.
 
@@ -159,6 +173,8 @@ Drop streams everything with large buffers and no compression, so the network is
 | PC on LAN cable, phone on 5 GHz Wi-Fi | 30 – 80 MB/s |
 | PC ↔ laptop both on gigabit cable | ~110 MB/s |
 | Phone hotspot | 5 – 30 MB/s |
+
+The new features don't slow transfers down: uploads still go in big pieces, and downloads still use Windows' fast file sending; the progress bar is reported on the side, a few times a second.
 
 **Tips:** use **5 GHz** Wi-Fi (not 2.4), plug the **PC into the router with a cable**, stay near the router, and close other big downloads. Use the speed test to see what your network really does.
 
@@ -194,16 +210,20 @@ Drop streams everything with large buffers and no compression, so the network is
 run.py               entry point (python run.py / python -m drop)
 drop/main.py         single instance, server thread, tray, restart
 drop/server.py       aiohttp app, auth middleware, notes/settings APIs, gzip static files
-drop/ws.py           WebSocket hub: presence, live notes, toasts
-drop/files.py        chunked/resumable uploads, streamed downloads (Range), streamed ZIP_STORED zips, shared folder, trash
+drop/devices.py      device list (cookie per browser), approval, remove
+drop/ws.py           WebSocket hub: presence, live notes, toasts, send-to-one-device, links
+drop/files.py        chunked/resumable uploads, streamed downloads (Range) with progress, streamed ZIP_STORED zips, shared folder, delete with 30-second undo
 drop/notes.py        notes store, debounced atomic autosave, history
 drop/security.py     filename/path sanitising, constant-time compare, rate limiter
 drop/config.py       settings defaults + validation
 drop/tray.py         pystray tray icon + Tk QR window
 drop/autostart.py    HKCU\...\Run entry
-drop/netinfo.py      LAN IP detection
-drop/static/         the web app (vanilla HTML/CSS/JS, ~36 KB gzipped)
-tests/               pytest suite
+drop/netinfo.py      LAN IP detection, <pc>.local name
+drop/static/         the web app (vanilla HTML/CSS/JS). Plain scripts loaded in order, sharing one scope:
+                     core.js (helpers, connection) → notes.js → files.js → uploads.js (transfers,
+                     send-to, links) → settings.js (settings, devices) → main.js (start-up)
+tests/               pytest suite (test_page.py checks the page's files, ids and icons without a browser)
+.github/workflows/   runs the tests on Windows for every push
 tools/make_icons.py  regenerates assets/drop.ico and the PNG icons
 ```
 

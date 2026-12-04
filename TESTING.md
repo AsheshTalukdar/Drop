@@ -1,6 +1,6 @@
 # Drop: manual test checklist
 
-Automated tests cover the server logic (`python -m pytest`). This checklist covers what needs real devices and real networks.
+Automated tests cover the server logic and check the page's files, element ids and icons (`python -m pytest`; GitHub runs them on every push). This checklist covers what needs real devices and real networks.
 Mark each line ✅ / ❌ and note the device, OS, browser and network.
 
 **Setup:** host = Windows PC running `Drop.exe`. Guests: Windows laptop (Chrome/Edge), Android phone A, Android phone B. All on the same 5 GHz Wi-Fi unless stated.
@@ -43,6 +43,17 @@ Mark each line ✅ / ❌ and note the device, OS, browser and network.
 ## 4. Android ↔ Android via host
 - [ ] Phone A sends a folder; phone B sees it appear live and downloads one file and the whole folder as zip.
 - [ ] Phone B deletes a file → it disappears on A; **Undo** on B within 30 s restores it everywhere.
+- [ ] Phone A: **+ Send → Send to: phone B** → 3 photos. Only phone B gets "A sent you 3 files" with **Download**; tapping it downloads all three as a zip (one photo: the photo itself). The laptop sees the files in Files but gets no pop-up.
+- [ ] Same with a folder → phone B's **Download** gives one zip of the folder.
+- [ ] Phone B's transfer panel shows the download's progress and speed; the download itself is as fast as before (compare with Settings → Speed test).
+- [ ] Each file in Files says "from <phone name>".
+- [ ] 🔗 **Send a link** from the laptop to phone B → pop-up with **Open** on B only; it's listed under "Links sent to this device".
+
+## 4b. Devices
+- [ ] Host: Settings → Devices lists the laptop and both phones (online dot, browser, address).
+- [ ] **Remove** phone B → its page closes at once and shows the private page; scanning the QR again brings it back as a new device.
+- [ ] Turn on **Ask me before a new device can join**, open the link on a new browser → it shows "Waiting for the host"; the PC pops up **Allow a new device?** → **Allow** → the new browser opens Drop by itself. **Don't allow** → it gets the private page.
+- [ ] The name link (`http://<pc>.local:port/`) from the Connect panel opens Drop on the laptop and on the phones (if a phone can't, the number link still works).
 
 ## 5. Folder send
 - [ ] Laptop: **Folder** button with a folder containing 3 levels of sub-folders and 500+ small files → structure kept exactly under `Received\`.
@@ -62,6 +73,10 @@ Mark each line ✅ / ❌ and note the device, OS, browser and network.
 - [ ] Both type at the **same** spot → last writer wins, nobody's cursor jumps, at most the last keystroke is lost.
 - [ ] Create, rename, reorder (drag on desktop, ⋯ → Move on phone) and delete notes → everyone sees the change.
 - [ ] Copy (on the phone over http too), Paste, Clear → Undo, Save .txt, Send as file, History → restore → Undo; delete one version; Clear all (note text unchanged).
+- [ ] History → tap a version → green/red changes shown → **Restore this version** / **Back**.
+- [ ] 🔍 / Ctrl+Shift+F finds text in every note; tapping a result opens that note with the match selected.
+- [ ] ⋯ → **Pin note** → it moves first with a pin icon on every device; **Unpin** works.
+- [ ] ⋯ → **Checklist view**: tick an item on the phone → the laptop's text shows `- [x]` at once; add an item; **Remove ticked** → Undo; **Edit as text**.
 - [ ] Word / character count and "Saving… / Saved ✓" are correct.
 
 ## 8. Restart persistence
